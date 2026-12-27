@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { visibleProjectsWhere, visibleTasksWhere } from "@/lib/projects";
 import { dualDate, formatNumber } from "@/lib/format";
 import { Shell, inputClass, labelClass } from "@/components/ui";
+import { JalaliDatePicker } from "@/components/jalali-date-picker";
 import {
   createTaskAction,
   deleteTaskAction,
@@ -132,7 +133,7 @@ export default async function PlannerPage({
           </div>
           <div>
             <label className={labelClass}>سررسید</label>
-            <input name="dueDate" type="date" className={inputClass} />
+            <JalaliDatePicker name="dueDate" />
           </div>
           <div>
             <label className={labelClass}>منتظر چه کسی/کجا؟ (اختیاری)</label>
@@ -297,7 +298,7 @@ function TaskRow({
           </div>
           <div>
             <label className={labelClass}>سررسید</label>
-            <input name="dueDate" type="date" defaultValue={task.dueDate ? task.dueDate.toISOString().slice(0, 10) : ""} className={inputClass} />
+            <JalaliDatePicker name="dueDate" defaultValue={task.dueDate ? task.dueDate.toISOString().slice(0, 10) : ""} />
           </div>
           <div>
             <label className={labelClass}>منتظر پیگیری از</label>

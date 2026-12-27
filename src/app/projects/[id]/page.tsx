@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { projectProgress, visibleProjectsWhere, PROJECT_COLORS, PROJECT_ICONS } from "@/lib/projects";
 import { formatNumber, formatToman } from "@/lib/format";
 import { ProgressBar, Shell, inputClass, labelClass } from "@/components/ui";
+import { JalaliDatePicker } from "@/components/jalali-date-picker";
 import {
   addStepAction,
   deleteProjectAction,
@@ -184,11 +185,9 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
             </div>
             <div>
               <label className={labelClass}>تاریخ هدف</label>
-              <input
+              <JalaliDatePicker
                 name="targetDate"
-                type="date"
                 defaultValue={project.targetDate ? project.targetDate.toISOString().slice(0, 10) : ""}
-                className={inputClass}
               />
             </div>
             <div className="flex items-end gap-2">

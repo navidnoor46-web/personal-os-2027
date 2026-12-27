@@ -78,6 +78,7 @@ export async function createProjectAction(formData: FormData): Promise<void> {
     },
   });
   revalidatePath("/");
+  revalidatePath("/projects");
   redirect(`/projects/${project.id}`);
 }
 
@@ -87,6 +88,8 @@ export async function updateProjectAction(projectId: string, formData: FormData)
   if (project.userId !== user.id) redirect(`/projects/${projectId}`);
   await prisma.project.update({ where: { id: projectId }, data: parseProject(formData) });
   revalidatePath("/");
+  revalidatePath("/projects");
+  revalidatePath("/projects");
   revalidatePath(`/projects/${projectId}`);
 }
 
@@ -95,6 +98,7 @@ export async function deleteProjectAction(projectId: string): Promise<void> {
   if (project.userId !== user.id) redirect(`/projects/${projectId}`);
   await prisma.project.delete({ where: { id: projectId } });
   revalidatePath("/");
+  revalidatePath("/projects");
   redirect("/");
 }
 
@@ -113,6 +117,7 @@ export async function addStepAction(projectId: string, formData: FormData): Prom
     data: { title, weight, order: (last?.order ?? -1) + 1, projectId },
   });
   revalidatePath("/");
+  revalidatePath("/projects");
   revalidatePath(`/projects/${projectId}`);
 }
 
@@ -159,6 +164,7 @@ export async function toggleStepAction(stepId: string): Promise<void> {
     }
   }
   revalidatePath("/");
+  revalidatePath("/projects");
   revalidatePath(`/projects/${step.project.id}`);
 }
 
@@ -171,6 +177,7 @@ export async function deleteStepAction(stepId: string): Promise<void> {
   if (!step) return;
   await prisma.projectStep.delete({ where: { id: stepId } });
   revalidatePath("/");
+  revalidatePath("/projects");
   revalidatePath(`/projects/${step.projectId}`);
 }
 
@@ -188,6 +195,7 @@ export async function toggleTaskAction(taskId: string): Promise<void> {
   });
   revalidatePath("/");
   revalidatePath("/projects");
+  revalidatePath("/planner");
 }
 
 /**
@@ -310,6 +318,7 @@ export async function followUpTaskAction(taskId: string): Promise<void> {
   await assertVisibleTask(taskId);
   await prisma.task.update({ where: { id: taskId }, data: { lastFollowUp: new Date() } });
   revalidatePath("/planner");
+  revalidatePath("/");
 }
 
 // ---------- هاب ایجنت‌ها: کلیدها ----------
@@ -561,6 +570,7 @@ export async function deleteTransactionAction(transactionId: string): Promise<vo
   const user = await requireUser();
   await prisma.transaction.deleteMany({ where: { id: transactionId, userId: user.id } });
   revalidatePath("/finance");
+  revalidatePath("/");
 }
 
 /** تأیید یک‌کلیکی پیامک نیازمند بررسی و انتساب به حساب */
@@ -649,12 +659,14 @@ export async function createInstallmentAction(formData: FormData): Promise<void>
     },
   });
   revalidatePath("/finance");
+  revalidatePath("/");
 }
 
 export async function deleteInstallmentAction(installmentId: string): Promise<void> {
   const user = await requireUser();
   await prisma.installment.deleteMany({ where: { id: installmentId, userId: user.id } });
   revalidatePath("/finance");
+  revalidatePath("/");
 }
 
 /** پرداخت قسط این ماه: paidMonths+1، کسر از حساب، ثبت تراکنش هزینه */
@@ -767,6 +779,7 @@ export async function deleteWeightAction(weightId: string): Promise<void> {
   const user = await requireUser();
   await prisma.weightLog.deleteMany({ where: { id: weightId, userId: user.id } });
   revalidatePath("/fitness");
+  revalidatePath("/");
 }
 
 /** ثبت/به‌روزرسانی عادت امروز؛ فقط فیلدهای ارسال‌شده تغییر می‌کنند */

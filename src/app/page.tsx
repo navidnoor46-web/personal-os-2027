@@ -1,6 +1,9 @@
 import Link from "next/link";
 import {
+  Activity,
   AlertTriangle,
+  Bot,
+  ClipboardPlus,
   CalendarClock,
   CheckCircle2,
   Circle,
@@ -15,6 +18,8 @@ import {
   Receipt,
   Scale,
   Target,
+  TrendingUp,
+  UtensilsCrossed,
   Wallet,
 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
@@ -22,7 +27,8 @@ import { requireUser } from "@/lib/auth";
 import { visibleProjectsWhere, visibleTasksWhere } from "@/lib/projects";
 import { dualDate, formatNumber, formatToman } from "@/lib/format";
 import { Shell, inputClass } from "@/components/ui";
-import { closeDayAction, createTaskAction, toggleTaskAction } from "@/app/actions";
+import { closeDayAction, createTaskAction, toggleTaskAction, updateHabitAction } from "@/app/actions";
+import { NewProjectButton } from "@/components/new-project";
 import { financeSummary, habitDate } from "@/lib/finance";
 import { getWeather } from "@/lib/weather";
 
@@ -64,7 +70,7 @@ function taskTime(date: Date | null): string | null {
 export default async function HomePage() {
   const user = await requireUser();
 
-  const [dailyTasks, projects, nearestInstallment, waitingTasks, finance, todayHabit, weather, weightLogs, weekTasks] =
+  const [dailyTasks, projects, nearestInstallment, waitingTasks, finance, todayHabit, weather, weightLogs, weekTasks, agentActivity, recentDone] =
     await Promise.all([
       prisma.task.findMany({
         where: { ...visibleTasksWhere(user), timeframe: "DAILY" },
@@ -77,7 +83,11 @@ export default async function HomePage() {
           id: true,
           title: true,
           icon: true,
-          steps: { select: { weight: true, isCompleted: true } },
+          color: true,
+          steps: {
+            select: { title: true, weight: true, isCompleted: true, order: true },
+            orderBy: { order: "asc" },
+          },
         },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       }),
@@ -103,6 +113,19 @@ export default async function HomePage() {
       prisma.task.findMany({
         where: { ...visibleTasksWhere(user), timeframe: { in: ["DAILY", "WEEKLY"] } },
         select: { dueDate: true, createdAt: true, isCompleted: true },
+      }),
+      prisma.agentActivityLog.findMany({
+        where: { userId: user.id },
+        orderBy: { createdAt: "desc" },
+        take: 5,
+      }),
+      prisma.task.findMany({
+        where: {
+          ...visibleTasksWhere(user),
+          isCompleted: true,
+          completedAt: { gte: new Date(Date.now() - 7 * DAY_MS) },
+        },
+        select: { completedAt: true },
       }),
     ]);
 
@@ -170,6 +193,33 @@ export default async function HomePage() {
     return { label, count, isToday: daysUntil(date) === 0 };
   });
   const maxWeekCount = Math.max(1, ...weekDays.map((d) => d.count));
+
+  // روند انجام کار در ۷ روز اخیر
+  const doneTrend = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - (6 - i));
+    const count = recentDone.filter(
+      (t) => t.completedAt && t.completedAt >= date && t.completedAt < new Date(date.getTime() + DAY_MS),
+    ).length;
+    return {
+      label: i === 6 ? "امروز" : new Intl.DateTimeFormat("fa-IR", { weekday: "short" }).format(date),
+      count,
+      isToday: i === 6,
+    };
+  });
+  const maxDone = Math.max(1, ...doneTrend.map((d) => d.count));
+
+  // کارت پروژه‌های فعال با قدم بعدی
+  const projectCards = projects.map((p) => {
+    const total = p.steps.reduce((sum, step) => sum + step.weight, 0);
+    const done = p.steps.filter((step) => step.isCompleted).reduce((sum, step) => sum + step.weight, 0);
+    return {
+      ...p,
+      percent: total === 0 ? 0 : Math.round((done / total) * 100),
+      nextStep: p.steps.find((step) => !step.isCompleted) ?? null,
+    };
+  });
 
   // موارد فوری برای بنر برجسته
   const urgent: { href: string; text: string }[] = [];
@@ -292,13 +342,21 @@ export default async function HomePage() {
       {/* ردیف کارت‌های رنگی کوچک */}
       <section className="animate-rise mt-6" style={{ animationDelay: "120ms" }} aria-label="خلاصه امروز">
         <div className="no-scrollbar -mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-          <Link
-            href="/fitness"
-            className="card-hover min-w-[9.5rem] flex-1 snap-start rounded-3xl border border-sky-400/30 bg-gradient-to-b from-sky-500/20 to-white/[0.03] p-4"
-          >
+          <div className="card-hover min-w-[9.5rem] flex-1 snap-start rounded-3xl border border-sky-400/30 bg-gradient-to-b from-sky-500/20 to-white/[0.03] p-4">
             <div className="flex items-center justify-between">
-              <GlassWater className="h-6 w-6 text-sky-400" />
+              <Link href="/fitness" aria-label="صفحه فیتنس">
+                <GlassWater className="h-6 w-6 text-sky-400" />
+              </Link>
               <span className="text-[11px] font-bold opacity-60">آب</span>
+              <form action={updateHabitAction}>
+                <input type="hidden" name="waterDelta" value="1" />
+                <button
+                  aria-label="یک لیوان آب اضافه کن"
+                  className="grid h-8 w-8 place-items-center rounded-full bg-sky-500 text-lg font-black leading-none text-sky-950 shadow-[0_6px_16px_rgba(14,165,233,.5)] transition hover:scale-110 hover:bg-sky-400"
+                >
+                  +
+                </button>
+              </form>
             </div>
             <p className="mt-2.5 font-black">
               {formatNumber(waterCups)} از {formatNumber(8)} لیوان
@@ -309,8 +367,8 @@ export default async function HomePage() {
                 style={{ width: `${Math.min(100, (waterCups / 8) * 100)}%` }}
               />
             </div>
-            <p className="mt-1.5 text-[11px] opacity-60">{waterCups >= 8 ? "کامل شد 🎉" : "یه لیوان دیگه؟"}</p>
-          </Link>
+            <p className="mt-1.5 text-[11px] opacity-60">{waterCups >= 8 ? "کامل شد 🎉" : "با + یه لیوان اضافه کن"}</p>
+          </div>
 
           <Link
             href="/fitness"
@@ -487,8 +545,9 @@ export default async function HomePage() {
 
         {/* افزودن سریع کار امروز */}
         <form
+          id="quick-add-task"
           action={createTaskAction}
-          className="mt-4 grid gap-2.5 rounded-3xl border border-white/10 bg-white/[0.03] p-4 sm:grid-cols-[1fr_auto_auto_auto] sm:items-center"
+          className="mt-4 grid scroll-mt-24 gap-2.5 rounded-3xl border border-white/10 bg-white/[0.03] p-4 sm:grid-cols-[1fr_auto_auto_auto] sm:items-center"
         >
           <input type="hidden" name="timeframe" value="DAILY" />
           <input name="title" required minLength={2} className={inputClass} placeholder="＋ کار امروز چیه؟" />
@@ -617,6 +676,222 @@ export default async function HomePage() {
           </p>
         </section>
       </div>
+
+
+      {/* میانبرهای سریع */}
+      <section className="animate-rise mt-8" style={{ animationDelay: "360ms" }} aria-label="میانبرهای سریع">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <a
+            href="#quick-add-task"
+            className="card-hover flex items-center gap-2.5 rounded-3xl border border-rose-400/30 bg-gradient-to-l from-rose-500/20 to-white/[0.03] p-4 font-black"
+          >
+            <ClipboardPlus className="h-6 w-6 shrink-0 text-rose-400" /> کار جدید
+          </a>
+          <Link
+            href="/finance?tab=transactions"
+            className="card-hover flex items-center gap-2.5 rounded-3xl border border-violet-400/30 bg-gradient-to-l from-violet-500/20 to-white/[0.03] p-4 font-black"
+          >
+            <Wallet className="h-6 w-6 shrink-0 text-violet-400" /> ثبت تراکنش
+          </Link>
+          <Link
+            href="/fitness"
+            className="card-hover flex items-center gap-2.5 rounded-3xl border border-emerald-400/30 bg-gradient-to-l from-emerald-500/20 to-white/[0.03] p-4 font-black"
+          >
+            <Scale className="h-6 w-6 shrink-0 text-emerald-400" /> ثبت وزن
+          </Link>
+          <div className="card-hover flex items-center rounded-3xl border border-teal-400/30 bg-gradient-to-l from-teal-500/20 to-white/[0.03] p-2">
+            <NewProjectButton />
+          </div>
+        </div>
+      </section>
+
+      {/* عادت‌های امروز تعاملی + روند هفته */}
+      <div className="mt-5 grid gap-5 xl:grid-cols-2">
+        <section
+          className="animate-rise rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
+          style={{ animationDelay: "400ms" }}
+        >
+          <h2 className="flex items-center gap-2 text-lg font-black">
+            <Activity className="h-5 w-5 text-emerald-400" /> عادت‌های امروز
+            <span className="text-xs font-bold text-zinc-500">{formatNumber(habitsDone)} از {formatNumber(3)} کامل</span>
+          </h2>
+          <div className="mt-4 grid gap-3">
+            <div className="flex items-center gap-3 rounded-2xl bg-white/[0.04] p-3.5">
+              <GlassWater className="h-6 w-6 shrink-0 text-sky-400" />
+              <div className="min-w-0 flex-1">
+                <p className="font-bold">آب: {formatNumber(waterCups)} از {formatNumber(8)} لیوان</p>
+                <div className="mt-1.5 flex gap-1">
+                  {Array.from({ length: 8 }).map((_, i) => (
+                    <span
+                      key={i}
+                      className={`h-2.5 flex-1 rounded-full transition-all duration-500 ${i < waterCups ? "bg-sky-400 shadow-[0_0_8px_#38bdf8]" : "bg-white/10"}`}
+                    />
+                  ))}
+                </div>
+              </div>
+              <form action={updateHabitAction}>
+                <input type="hidden" name="waterDelta" value="-1" />
+                <button aria-label="کم کردن آب" className="h-10 w-10 rounded-xl bg-white/5 text-xl font-black hover:bg-white/10">−</button>
+              </form>
+              <form action={updateHabitAction}>
+                <input type="hidden" name="waterDelta" value="1" />
+                <button aria-label="اضافه کردن آب" className="h-10 w-10 rounded-xl bg-sky-500 text-xl font-black text-sky-950 shadow-[0_6px_16px_rgba(14,165,233,.5)] hover:bg-sky-400">+</button>
+              </form>
+            </div>
+
+            <form action={updateHabitAction}>
+              <input type="hidden" name="workoutDone" value={todayHabit?.workoutDone ? "0" : "1"} />
+              <button
+                className={`flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3.5 font-extrabold transition ${
+                  todayHabit?.workoutDone
+                    ? "bg-emerald-500 text-emerald-950 shadow-[0_0_24px_rgba(34,197,94,.45)]"
+                    : "bg-white/5 text-zinc-200 hover:bg-white/10"
+                }`}
+              >
+                <Dumbbell className="h-5 w-5" />
+                {todayHabit?.workoutDone ? "ورزش امروز انجام شد ✅" : "ورزش امروز رو انجام دادم"}
+              </button>
+            </form>
+
+            <div>
+              <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-zinc-300">
+                <UtensilsCrossed className="h-4 w-4 text-amber-400" /> تغذیه امروز
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { value: "GREEN", label: "🟢 سالم", classes: "bg-emerald-500/25 text-emerald-200 ring-emerald-400" },
+                    { value: "YELLOW", label: "🟡 متوسط", classes: "bg-amber-500/25 text-amber-200 ring-amber-400" },
+                    { value: "RED", label: "🔴 ضعیف", classes: "bg-red-500/25 text-red-200 ring-red-400" },
+                  ] as const
+                ).map((diet) => (
+                  <form key={diet.value} action={updateHabitAction}>
+                    <input type="hidden" name="dietStatus" value={diet.value} />
+                    <button
+                      className={`w-full rounded-2xl px-2 py-2.5 text-sm font-extrabold transition ${
+                        todayHabit?.dietStatus === diet.value ? `${diet.classes} ring-2` : "bg-white/5 text-zinc-300 hover:bg-white/10"
+                      }`}
+                    >
+                      {diet.label}
+                    </button>
+                  </form>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section
+          className="animate-rise rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
+          style={{ animationDelay: "440ms" }}
+        >
+          <h2 className="flex items-center gap-2 text-lg font-black">
+            <TrendingUp className="h-5 w-5 text-teal-400" /> روند پیشرفت هفته
+          </h2>
+          <p className="mt-1 text-xs text-zinc-500">
+            کارهای انجام‌شده در ۷ روز اخیر · مجموع {formatNumber(doneTrend.reduce((sum, d) => sum + d.count, 0))} کار
+          </p>
+          <div className="mt-6 flex h-36 items-end gap-2" dir="rtl">
+            {doneTrend.map((day, i) => (
+              <div key={day.label + i} className="flex flex-1 flex-col items-center gap-1.5">
+                <span className={`text-[11px] font-black ${day.isToday ? "text-teal-300" : "opacity-60"}`}>
+                  {day.count > 0 ? formatNumber(day.count) : ""}
+                </span>
+                <div className="flex h-24 w-full items-end overflow-hidden rounded-lg bg-white/[0.05]">
+                  <div
+                    className="animate-bar w-full rounded-lg transition-all duration-700"
+                    style={{
+                      height: `${Math.max(day.count === 0 ? 6 : 18, (day.count / maxDone) * 100)}%`,
+                      background: day.isToday
+                        ? "linear-gradient(180deg,#2dd4bf,#0d9488)"
+                        : `linear-gradient(180deg, ${TIMELINE_COLORS[i % TIMELINE_COLORS.length]}, ${TIMELINE_COLORS[i % TIMELINE_COLORS.length]}88)`,
+                      animationDelay: `${460 + i * 60}ms`,
+                      opacity: day.count === 0 ? 0.35 : 1,
+                    }}
+                  />
+                </div>
+                <span className={`text-[11px] ${day.isToday ? "font-black text-teal-300" : "opacity-60"}`}>{day.label}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* پروژه‌های فعال */}
+      {projectCards.length > 0 ? (
+        <section className="animate-rise mt-8" style={{ animationDelay: "480ms" }}>
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-xl font-black">
+              <FolderKanban className="h-5 w-5 text-teal-400" /> پروژه‌های فعال
+            </h2>
+            <Link href="/projects" className="text-xs font-bold text-teal-300 hover:text-teal-200">
+              همه پروژه‌ها ←
+            </Link>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {projectCards.map((project, i) => (
+              <Link
+                key={project.id}
+                href={`/projects/${project.id}`}
+                className="card-hover animate-rise rounded-3xl border border-white/10 bg-white/[0.04] p-5"
+                style={{ animationDelay: `${520 + i * 70}ms` }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="min-w-0 truncate font-black">
+                    {project.icon} {project.title}
+                  </p>
+                  <span className="shrink-0 text-lg font-black" style={{ color: project.color }}>
+                    {formatNumber(project.percent)}٪
+                  </span>
+                </div>
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="animate-fill h-full rounded-full transition-all duration-700"
+                    style={{ width: `${project.percent}%`, background: project.color }}
+                  />
+                </div>
+                <p className="mt-2.5 truncate text-xs text-zinc-400">
+                  {project.nextStep ? `قدم بعدی: ${project.nextStep.title}` : "همه قدم‌ها انجام شده 🎉"}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {/* فعالیت اخیر ایجنت‌ها */}
+      <section
+        className="animate-rise mt-8 rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
+        style={{ animationDelay: "560ms" }}
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="flex items-center gap-2 text-lg font-black">
+            <Bot className="h-5 w-5 text-violet-400" /> فعالیت اخیر ایجنت‌ها
+          </h2>
+          <Link href="/agents" className="text-xs font-bold text-violet-300 hover:text-violet-200">
+            هاب ایجنت‌ها ←
+          </Link>
+        </div>
+        {agentActivity.length === 0 ? (
+          <p className="mt-4 text-sm leading-7 text-zinc-400">
+            هنوز فعالیتی ثبت نشده؛ از هاب ایجنت‌ها کلید بساز و ایجنت‌هات رو وصل کن تا کارهاشون اینجا دیده بشه 🤖
+          </p>
+        ) : (
+          <ul className="mt-4 grid gap-2">
+            {agentActivity.map((log) => (
+              <li key={log.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-white/[0.04] px-4 py-3 text-sm">
+                <span className="rounded-full bg-violet-500/20 px-2.5 py-0.5 text-[11px] font-black text-violet-300">
+                  {log.agentName}
+                </span>
+                <span className="min-w-0 flex-1 leading-6">{log.summary}</span>
+                <span className="text-[11px] text-zinc-500">
+                  {new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short" }).format(log.createdAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {/* بستن روز */}
       {openCount > 0 ? (

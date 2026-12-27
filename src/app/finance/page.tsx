@@ -16,6 +16,7 @@ import { visibleProjectsWhere } from "@/lib/projects";
 import { ASSET_LABEL, ASSET_UNIT, financeSummary } from "@/lib/finance";
 import { formatNumber, formatToman } from "@/lib/format";
 import { ProgressBar, Shell, inputClass, labelClass } from "@/components/ui";
+import { JalaliDatePicker } from "@/components/jalali-date-picker";
 import {
   approveSmsAction,
   createAccountAction,
@@ -374,7 +375,7 @@ async function TransactionsTab({
           </div>
           <div>
             <label className={labelClass}>تاریخ</label>
-            <input name="date" type="date" className={inputClass} />
+            <JalaliDatePicker name="date" />
           </div>
           <div className="sm:col-span-2">
             <label className={labelClass}>توضیح</label>
@@ -562,7 +563,7 @@ async function InstallmentsTab({
           </div>
           <div>
             <label className={labelClass}>سررسید قسط بعدی</label>
-            <input name="nextDueDate" type="date" className={inputClass} />
+            <JalaliDatePicker name="nextDueDate" />
           </div>
           <div>
             <label className={labelClass}>پروژه (تگ)</label>

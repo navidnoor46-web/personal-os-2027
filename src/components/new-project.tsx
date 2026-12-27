@@ -5,6 +5,7 @@ import { Plus, X } from "lucide-react";
 import { createProjectAction } from "@/app/actions";
 import { PROJECT_COLORS, PROJECT_ICONS } from "@/lib/projects";
 import { inputClass, labelClass } from "@/components/ui";
+import { JalaliDatePicker } from "@/components/jalali-date-picker";
 
 export function NewProjectButton() {
   const [open, setOpen] = useState(false);
@@ -88,7 +89,7 @@ export function NewProjectButton() {
                 </div>
                 <div>
                   <label className={labelClass}>تاریخ هدف</label>
-                  <input name="targetDate" type="date" className={inputClass} />
+                  <JalaliDatePicker name="targetDate" />
                 </div>
                 <div>
                   <label className={labelClass}>هدف بودجه (تومان)</label>

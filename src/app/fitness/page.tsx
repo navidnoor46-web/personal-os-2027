@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { habitDate } from "@/lib/finance";
 import { formatNumber } from "@/lib/format";
 import { Shell, inputClass, labelClass } from "@/components/ui";
+import { JalaliDatePicker } from "@/components/jalali-date-picker";
 import { WeightChart } from "@/components/weight-chart";
 import { deleteWeightAction, logWeightAction, updateHabitAction } from "@/app/actions";
 
@@ -62,7 +63,7 @@ export default async function FitnessPage() {
             </div>
             <div>
               <label className={labelClass}>تاریخ (اختیاری)</label>
-              <input name="date" type="date" className={inputClass} />
+              <JalaliDatePicker name="date" />
             </div>
             <button className="rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-extrabold text-emerald-950 hover:bg-emerald-400">
               ثبت وزن
