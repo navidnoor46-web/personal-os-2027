@@ -256,9 +256,9 @@ export default async function HomePage() {
   return (
     <Shell user={user} active="dashboard">
       {/* هدر گرادیانی */}
-      <header className="animate-rise relative overflow-hidden rounded-[2rem] bg-gradient-to-bl from-sky-400 via-cyan-300 to-amber-300 p-6 text-slate-900 shadow-[0_20px_50px_rgba(56,189,248,.25)] sm:p-8">
-        <div className="pointer-events-none absolute -bottom-16 -left-10 h-48 w-72 rounded-[100%] bg-emerald-400/50 blur-sm" />
-        <div className="pointer-events-none absolute -right-8 -top-14 h-36 w-36 rounded-full bg-white/40 blur-md" />
+      <header className="animate-rise relative overflow-hidden rounded-[2rem] bg-gradient-to-bl from-sky-400 via-cyan-300 to-amber-300 p-6 text-slate-900 shadow-lg sm:p-8">
+        <div className="pointer-events-none absolute -bottom-16 -left-10 h-48 w-72 rounded-[100%] bg-emerald-400/30" />
+        <div className="pointer-events-none absolute -right-8 -top-14 h-36 w-36 rounded-full bg-white/25" />
         <div className="relative flex flex-wrap items-start justify-between gap-5">
           <div className="min-w-0">
             <p className="inline-flex flex-wrap items-center gap-2 rounded-full bg-white/55 px-3 py-1 text-xs font-bold">
@@ -288,7 +288,7 @@ export default async function HomePage() {
           </div>
           <div className="flex shrink-0 flex-col items-center gap-1.5">
             <div
-              className="grid h-28 w-28 place-items-center rounded-full shadow-[0_14px_30px_rgba(15,23,42,.25)] transition-all duration-700"
+              className="grid h-28 w-28 place-items-center rounded-full shadow-md transition-all duration-300"
               style={{
                 background: `conic-gradient(#0f766e 0 ${todayPercent}%, rgba(255,255,255,.55) ${todayPercent}% 100%)`,
               }}
@@ -310,11 +310,10 @@ export default async function HomePage() {
 
         {/* آمار سریع شیشه‌ای */}
         <div className="relative mt-6 grid grid-cols-3 gap-2.5 sm:gap-3">
-          {quickStats.map((stat, i) => (
+          {quickStats.map((stat) => (
             <div
               key={stat.label}
-              className="animate-rise rounded-2xl border border-white/50 bg-white/40 px-3 py-2.5 backdrop-blur-sm sm:px-4"
-              style={{ animationDelay: `${120 + i * 80}ms` }}
+              className="rounded-2xl border border-white/50 bg-white/60 px-3 py-2.5 sm:px-4"
             >
               <div className="text-[10px] font-bold opacity-70 sm:text-[11px]">{stat.label}</div>
               <div className="mt-0.5 text-base font-black leading-6 sm:text-lg">{stat.value}</div>
@@ -325,7 +324,7 @@ export default async function HomePage() {
 
       {/* بنر موارد فوری */}
       {urgent.length > 0 ? (
-        <section className="animate-rise mt-5 grid gap-2" style={{ animationDelay: "70ms" }} aria-label="موارد فوری">
+        <section className="animate-rise mt-5 grid gap-2" style={{ animationDelay: "30ms" }} aria-label="موارد فوری">
           {urgent.map((item) => (
             <Link
               key={item.text}
@@ -340,7 +339,7 @@ export default async function HomePage() {
       ) : null}
 
       {/* ردیف کارت‌های رنگی کوچک */}
-      <section className="animate-rise mt-6" style={{ animationDelay: "120ms" }} aria-label="خلاصه امروز">
+      <section className="animate-rise mt-6" style={{ animationDelay: "50ms" }} aria-label="خلاصه امروز">
         <div className="no-scrollbar -mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
           <div className="card-hover min-w-[9.5rem] flex-1 snap-start rounded-3xl border border-sky-400/30 bg-gradient-to-b from-sky-500/20 to-white/[0.03] p-4">
             <div className="flex items-center justify-between">
@@ -352,7 +351,7 @@ export default async function HomePage() {
                 <input type="hidden" name="waterDelta" value="1" />
                 <button
                   aria-label="یک لیوان آب اضافه کن"
-                  className="grid h-8 w-8 place-items-center rounded-full bg-sky-500 text-lg font-black leading-none text-sky-950 shadow-[0_6px_16px_rgba(14,165,233,.5)] transition hover:scale-110 hover:bg-sky-400"
+                  className="grid h-8 w-8 place-items-center rounded-full bg-sky-500 text-lg font-black leading-none text-sky-950 shadow transition hover:scale-105 hover:bg-sky-400"
                 >
                   +
                 </button>
@@ -492,7 +491,7 @@ export default async function HomePage() {
       </section>
 
       {/* کارهای مهم امروز */}
-      <section className="animate-rise mt-8" style={{ animationDelay: "190ms" }}>
+      <section className="animate-rise mt-8" style={{ animationDelay: "70ms" }}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-xl font-black">
             <Flame className="h-5 w-5 text-rose-400" /> کارهای مهم امروز
@@ -574,8 +573,8 @@ export default async function HomePage() {
       {/* تایم‌لاین روز + ساعت‌های شلوغ هفته */}
       <div className="mt-9 grid gap-5 xl:grid-cols-[2fr_1fr]">
         <section
-          className="animate-rise rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
-          style={{ animationDelay: "240ms" }}
+          className="rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
+          style={{ animationDelay: "90ms" }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg font-black">
@@ -606,7 +605,7 @@ export default async function HomePage() {
                 return (
                   <div
                     key={task.id}
-                    className={`animate-rise min-w-[10rem] flex-1 rounded-2xl p-3.5 text-white shadow-lg transition duration-300 hover:-translate-y-1 ${
+                    className={`min-w-[10rem] flex-1 rounded-2xl p-3.5 text-white shadow transition duration-200 hover:-translate-y-0.5 ${
                       task.isCompleted ? "opacity-45 saturate-50" : ""
                     } ${isNow ? "ring-2 ring-rose-400 ring-offset-2 ring-offset-transparent" : ""}`}
                     style={{
@@ -637,8 +636,8 @@ export default async function HomePage() {
         </section>
 
         <section
-          className="animate-rise rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
-          style={{ animationDelay: "240ms" }}
+          className="rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
+          style={{ animationDelay: "90ms" }}
         >
           <h2 className="flex items-center gap-2 text-lg font-black">
             <Target className="h-5 w-5 text-amber-400" /> ساعت‌های شلوغ هفته
@@ -679,7 +678,7 @@ export default async function HomePage() {
 
 
       {/* میانبرهای سریع */}
-      <section className="animate-rise mt-8" style={{ animationDelay: "240ms" }} aria-label="میانبرهای سریع">
+      <section className="animate-rise mt-8" style={{ animationDelay: "90ms" }} aria-label="میانبرهای سریع">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <a
             href="#quick-add-task"
@@ -708,8 +707,8 @@ export default async function HomePage() {
       {/* عادت‌های امروز تعاملی + روند هفته */}
       <div className="mt-5 grid gap-5 xl:grid-cols-2">
         <section
-          className="animate-rise rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
-          style={{ animationDelay: "240ms" }}
+          className="rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
+          style={{ animationDelay: "90ms" }}
         >
           <h2 className="flex items-center gap-2 text-lg font-black">
             <Activity className="h-5 w-5 text-emerald-400" /> عادت‌های امروز
@@ -782,8 +781,8 @@ export default async function HomePage() {
         </section>
 
         <section
-          className="animate-rise rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
-          style={{ animationDelay: "240ms" }}
+          className="rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
+          style={{ animationDelay: "90ms" }}
         >
           <h2 className="flex items-center gap-2 text-lg font-black">
             <TrendingUp className="h-5 w-5 text-teal-400" /> روند پیشرفت هفته
@@ -819,7 +818,7 @@ export default async function HomePage() {
 
       {/* پروژه‌های فعال */}
       {projectCards.length > 0 ? (
-        <section className="animate-rise mt-8" style={{ animationDelay: "240ms" }}>
+        <section className="animate-rise mt-8" style={{ animationDelay: "90ms" }}>
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-xl font-black">
               <FolderKanban className="h-5 w-5 text-teal-400" /> پروژه‌های فعال
@@ -833,7 +832,7 @@ export default async function HomePage() {
               <Link
                 key={project.id}
                 href={`/projects/${project.id}`}
-                className="card-hover animate-rise rounded-3xl border border-white/10 bg-white/[0.04] p-5"
+                className="card-hover rounded-3xl border border-white/10 bg-white/[0.04] p-5"
                 style={{ animationDelay: `${520 + i * 70}ms` }}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -861,7 +860,7 @@ export default async function HomePage() {
 
       {/* بستن روز */}
       {openCount > 0 ? (
-        <section className="animate-rise mt-8" style={{ animationDelay: "240ms" }}>
+        <section className="animate-rise mt-8" style={{ animationDelay: "90ms" }}>
           <details className="group rounded-[2rem] border border-indigo-400/25 bg-gradient-to-l from-indigo-500/15 to-white/[0.03] p-5 sm:p-6">
             <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
               <span className="flex items-center gap-2.5 font-black">

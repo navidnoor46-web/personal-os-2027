@@ -1,7 +1,7 @@
 /* Service Worker سبک و امن سیستم عامل شخصی ۲۰۲۷
    - فقط فایل‌های استاتیک و صفحه آفلاین کش می‌شوند.
    - مسیرهای /api/* و هر درخواست احراز هویت‌دار/غیر GET هرگز کش نمی‌شوند. */
-const CACHE = "personal-os-static-v1";
+const CACHE = "personal-os-static-v2";
 const PRECACHE = [
   "/offline.html",
   "/manifest.webmanifest",
@@ -34,6 +34,7 @@ self.addEventListener("fetch", (event) => {
     request.method !== "GET" ||
     url.origin !== self.location.origin ||
     url.pathname.startsWith("/api/") ||
+    url.searchParams.has("_rsc") ||
     request.headers.has("authorization")
   ) {
     return;
@@ -51,6 +52,7 @@ self.addEventListener("fetch", (event) => {
   const isStatic =
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/fonts/") ||
     /\.(?:png|jpg|jpeg|svg|webp|woff2?|css|js)$/.test(url.pathname);
   if (isStatic) {
     event.respondWith(

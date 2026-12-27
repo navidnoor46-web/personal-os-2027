@@ -319,6 +319,7 @@ export async function followUpTaskAction(taskId: string): Promise<void> {
   await prisma.task.update({ where: { id: taskId }, data: { lastFollowUp: new Date() } });
   revalidatePath("/planner");
   revalidatePath("/");
+  revalidatePath("/projects");
 }
 
 // ---------- هاب ایجنت‌ها: کلیدها ----------

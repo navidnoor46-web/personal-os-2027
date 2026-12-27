@@ -92,7 +92,7 @@ export default async function ProjectsPage() {
       </header>
 
       {projects.length === 0 ? (
-        <div className="animate-rise mt-6 rounded-[2rem] border border-dashed border-white/15 bg-white/[0.03] p-10 text-center text-zinc-400">
+        <div className="mt-6 rounded-[2rem] border border-dashed border-white/15 bg-white/[0.03] p-10 text-center text-zinc-400">
           هنوز پروژه‌ای نداری. اولین پروژه‌ت رو بساز و قدم اول رو بردار 🚀
         </div>
       ) : (
@@ -103,7 +103,7 @@ export default async function ProjectsPage() {
             return (
               <article
                 key={project.id}
-                className="animate-rise card-hover flex flex-col rounded-[2rem] border border-white/10 bg-white/[0.04] p-6"
+                className="card-hover flex flex-col rounded-[2rem] border border-white/10 bg-white/[0.04] p-6"
                 style={{ animationDelay: `${Math.min(index, 8) * 70}ms` }}
               >
                 <div className="flex items-start justify-between gap-2">

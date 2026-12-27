@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { Bot, CalendarDays, Dumbbell, FolderKanban, Home, LogOut, Wallet } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { dualDate } from "@/lib/format";
 import { logoutAction } from "@/app/actions";
 import type { SessionUser } from "@/lib/auth";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { NavLinks } from "@/components/nav-links";
 
 export function ProgressRing({ percent, size = 92, label = "پیشرفت ۲۰۲۷" }: { percent: number; size?: number; label?: string }) {
   const stroke = 9;
@@ -23,7 +24,7 @@ export function ProgressRing({ percent, size = 92, label = "پیشرفت ۲۰۲�
           strokeLinecap="round"
           strokeDasharray={c}
           strokeDashoffset={c - (percent / 100) * c}
-          style={{ filter: "drop-shadow(0 0 8px rgba(34,197,94,.8))", transition: "stroke-dashoffset .8s ease" }}
+          style={{ transition: "stroke-dashoffset .45s ease-out" }}
         />
       </svg>
       <div className="absolute inset-0 grid place-items-center text-center">
@@ -40,21 +41,13 @@ export function ProgressBar({ percent, color }: { percent: number; color: string
   return (
     <div className="h-3 overflow-hidden rounded-full bg-white/10">
       <div
-        className="h-full rounded-full transition-all duration-700"
-        style={{ width: `${percent}%`, background: color, boxShadow: `0 0 18px ${color}` }}
+        className="h-full rounded-full transition-all duration-300"
+        style={{ width: `${percent}%`, background: color }}
       />
     </div>
   );
 }
 
-const nav: { key: string; label: string; icon: typeof Home; href: string; soon?: string }[] = [
-  { key: "dashboard", label: "خانه", icon: Home, href: "/" },
-  { key: "projects", label: "پروژه‌ها", icon: FolderKanban, href: "/projects" },
-  { key: "planner", label: "برنامه‌ریز", icon: CalendarDays, href: "/planner" },
-  { key: "accounting", label: "حسابداری", icon: Wallet, href: "/finance" },
-  { key: "fitness", label: "فیتنس", icon: Dumbbell, href: "/fitness" },
-  { key: "agents", label: "ایجنت‌ها", icon: Bot, href: "/agents" },
-];
 
 export function Shell({ user, children, active = "dashboard" }: { user: SessionUser; children: React.ReactNode; active?: string }) {
   const { jalali, gregorian } = dualDate();
@@ -67,19 +60,7 @@ export function Shell({ user, children, active = "dashboard" }: { user: SessionU
           <div dir="ltr" className="text-left text-[11px] text-zinc-500">{gregorian}</div>
         </Link>
         <nav className="mt-5 space-y-1">
-          {nav.map((item) => (
-            <Link
-              key={item.label}
-              href={item.href}
-              className={`flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm transition ${
-                active === item.key ? "bg-emerald-400/15 font-bold text-emerald-300" : "text-zinc-300 hover:bg-white/5"
-              } ${item.soon ? "pointer-events-none opacity-50" : ""}`}
-            >
-              <item.icon className="h-4 w-4" />
-              {item.label}
-              {item.soon ? <span className="ms-auto rounded-full bg-white/10 px-2 py-0.5 text-[10px]">{item.soon}</span> : null}
-            </Link>
-          ))}
+          <NavLinks variant="sidebar" fallbackActive={active} />
         </nav>
         <div className="mt-6 border-t border-white/10 pt-4">
           <div className="px-2 text-sm font-bold">{user.name}</div>
@@ -97,19 +78,8 @@ export function Shell({ user, children, active = "dashboard" }: { user: SessionU
       <main className="min-w-0 flex-1">{children}</main>
 
       {/* منوی پایین موبایل */}
-      <nav className="fixed inset-x-3 bottom-3 z-40 flex items-stretch justify-around rounded-3xl border border-white/10 bg-zinc-950/90 p-1.5 shadow-2xl backdrop-blur lg:hidden">
-        {nav.filter((item) => ["dashboard","projects","planner","accounting","agents"].includes(item.key)).map((item) => (
-          <Link
-            key={item.key}
-            href={item.href}
-            className={`flex flex-1 flex-col items-center gap-0.5 rounded-2xl px-1 py-2 text-[10px] font-bold transition ${
-              active === item.key ? "bg-emerald-400/15 text-emerald-300" : "text-zinc-400"
-            }`}
-          >
-            <item.icon className="h-5 w-5" />
-            {item.label}
-          </Link>
-        ))}
+      <nav className="fixed inset-x-3 bottom-3 z-40 flex items-stretch justify-around rounded-3xl border border-white/10 bg-zinc-950/[0.97] p-1.5 shadow-lg lg:hidden">
+        <NavLinks variant="bottom" fallbackActive={active} />
         <ThemeToggle className="flex-col !gap-0.5 !px-1 !py-2 !text-[10px] font-bold" />
       </nav>
     </div>

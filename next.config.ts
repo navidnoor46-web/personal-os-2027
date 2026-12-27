@@ -7,6 +7,9 @@ const nextConfig: NextConfig = {
   experimental: {
     // فقط آیکن‌های استفاده‌شده از lucide وارد باندل شوند تا JS صفحه‌ها سبک‌تر شود.
     optimizePackageImports: ["lucide-react"],
+    // کش روتر کلاینت: برگشت به صفحه‌های قبلی فوری از کش باشد؛
+    // بعد از اکشن‌های تغییردهنده، revalidatePath سمت سرور داده را تازه می‌کند.
+    staleTimes: { dynamic: 30, static: 180 },
   },
   async headers() {
     const immutable = [

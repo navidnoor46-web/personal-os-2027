@@ -24,7 +24,7 @@ export function NewProjectButton() {
 
       {open ? (
         <div
-          className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-4"
           onClick={(e) => e.target === e.currentTarget && setOpen(false)}
         >
           <div ref={dialogRef} className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-3xl border border-white/10 bg-zinc-950 p-6 shadow-2xl">
