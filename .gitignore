@@ -1,10 +1,30 @@
+# وابستگی‌ها و خروجی بیلد
 node_modules/
 .next/
 out/
-.env
-.env.local
-*.log
 *.tsbuildinfo
+
+# محیط و رازها — هرگز پوش نشوند
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# لاگ و سیستم‌عامل
+*.log
 .DS_Store
+
+# اندروید پل پیامک
 android-sms-bridge/.gradle/
+android-sms-bridge/build/
 android-sms-bridge/app/build/
+android-sms-bridge/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+keystore.properties
+
+# آیکون‌های PWA موقع بیلد تولید می‌شوند
+public/icons/*.png

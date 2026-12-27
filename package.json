@@ -40,7 +40,8 @@
     "dev": "next dev",
     "lint": "next lint",
     "start": "next start",
-    "test:sms": "tsx scripts/test-sms-parser.ts"
+    "test:sms": "tsx scripts/test-sms-parser.ts",
+    "prebuild": "node scripts/generate-icons.mjs"
   },
   "version": "0.1.0"
 }
