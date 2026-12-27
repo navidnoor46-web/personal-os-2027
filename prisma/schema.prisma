@@ -1,0 +1,373 @@
+// Motivation-First Project Planner & Agent-Ready Personal OS (2027)
+// همه زمان‌ها در دیتابیس UTC ذخیره می‌شوند؛ نمایش شمسی/میلادی در UI انجام می‌شود.
+// مبالغ مالی و کریپتو همیشه Decimal هستند، هرگز Float.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  PARTNER
+}
+
+enum Visibility {
+  SHARED
+  PRIVATE
+}
+
+enum ProjectStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum TaskTimeframe {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum TaskPriority {
+  LOW
+  NORMAL
+  HIGH
+  MUST_DO
+}
+
+enum AssetType {
+  GOLD
+  SILVER
+  COPPER
+  CRYPTO
+  CASH
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+}
+
+enum SmsStatus {
+  PENDING
+  PARSED
+  NEEDS_REVIEW
+  IGNORED
+}
+
+enum InstallmentStatus {
+  ACTIVE
+  PAID
+  CANCELLED
+}
+
+enum DietStatus {
+  GREEN
+  YELLOW
+  RED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  username     String   @unique
+  passwordHash String
+  role         Role     @default(OWNER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  projects       Project[]
+  tasks          Task[]
+  agentApiKeys   AgentApiKey[]
+  agentLogs      AgentActivityLog[]
+  webhooks       WebhookSubscription[]
+  bankAccounts   BankAccount[]
+  rawSmsLogs     RawSmsLog[]
+  transactions   Transaction[]
+  installments   Installment[]
+  savingsAssets  SavingsAsset[]
+  weightLogs     WeightLog[]
+  dailyHabits    DailyHabit[]
+}
+
+model Project {
+  id          String        @id @default(cuid())
+  title       String
+  description String?
+  icon        String        @default("🚀")
+  color       String        @default("#22c55e")
+  category    String?
+  visibility  Visibility    @default(SHARED)
+  status      ProjectStatus @default(ACTIVE)
+  budgetGoal  Decimal?      @db.Decimal(20, 2)
+  targetDate  DateTime?
+  sortOrder   Int           @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  steps         ProjectStep[]
+  tasks         Task[]
+  transactions  Transaction[]
+  installments  Installment[]
+  savingsAssets SavingsAsset[]
+
+  @@index([userId, status])
+  @@index([visibility, status])
+}
+
+model ProjectStep {
+  id               String    @id @default(cuid())
+  title            String
+  description      String?
+  weight           Int       @default(10)
+  isCompleted      Boolean   @default(false)
+  order            Int       @default(0)
+  completedAt      DateTime?
+  completedByAgent String?
+  completionNote   String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, order])
+  @@index([projectId, isCompleted])
+}
+
+model Task {
+  id           String        @id @default(cuid())
+  title        String
+  notes        String?
+  timeframe    TaskTimeframe @default(DAILY)
+  priority     TaskPriority  @default(NORMAL)
+  visibility   Visibility    @default(SHARED)
+  isCompleted  Boolean       @default(false)
+  completedAt  DateTime?
+  dueDate      DateTime?
+  waitingFor   String?
+  lastFollowUp DateTime?
+  sortOrder    Int           @default(0)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, timeframe, isCompleted])
+  @@index([priority, isCompleted, dueDate])
+  @@index([waitingFor, lastFollowUp])
+}
+
+model AgentApiKey {
+  id         String    @id @default(cuid())
+  name       String
+  // فقط هش SHA-256 کلید ذخیره می‌شود؛ کلید خام فقط یک‌بار هنگام ساخت نمایش داده می‌شود.
+  keyHash    String    @unique
+  keyPrefix  String    @unique
+  scopes     String[]  @default([])
+  isActive   Boolean   @default(true)
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+}
+
+model AgentActivityLog {
+  id         String   @id @default(cuid())
+  agentName  String
+  action     String
+  entityType String?
+  entityId   String?
+  summary    String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model WebhookSubscription {
+  id        String   @id @default(cuid())
+  name      String
+  targetUrl String
+  secret    String?
+  events    String[] @default([])
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isActive])
+}
+
+model BankAccount {
+  id            String   @id @default(cuid())
+  name          String
+  bankName      String?
+  accountNumber String?
+  cardLast4     String?
+  // موجودی به تومان، همگام از «مانده» پیامک بانک وقتی موجود باشد.
+  balance       Decimal  @default(0) @db.Decimal(20, 2)
+  currency      String   @default("TOMAN")
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  rawSmsLogs   RawSmsLog[]
+  transactions Transaction[]
+
+  @@index([userId, isActive])
+}
+
+model RawSmsLog {
+  id             String    @id @default(cuid())
+  sender         String?
+  rawText        String
+  receivedAt     DateTime  @default(now())
+  status         SmsStatus @default(PENDING)
+  parsedAmount   Decimal?  @db.Decimal(20, 2)
+  parsedBalance  Decimal?  @db.Decimal(20, 2)
+  parsedType     TransactionType?
+  parseNote      String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankAccountId String?
+  bankAccount   BankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+  transactionId String?      @unique
+  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, receivedAt])
+}
+
+model Transaction {
+  id          String          @id @default(cuid())
+  type        TransactionType
+  // مبلغ به تومان
+  amount      Decimal         @db.Decimal(20, 2)
+  category    String?
+  description String?
+  date        DateTime        @default(now())
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bankAccountId String?
+  bankAccount   BankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
+  projectId     String?
+  project       Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  installmentId String?
+  installment   Installment? @relation(fields: [installmentId], references: [id], onDelete: SetNull)
+  rawSmsLog     RawSmsLog?
+
+  @@index([userId, date])
+  @@index([projectId, date])
+}
+
+model Installment {
+  id            String            @id @default(cuid())
+  title         String
+  provider      String? // SnappPay / DigiPay / بانک / ...
+  totalAmount   Decimal           @db.Decimal(20, 2)
+  monthlyAmount Decimal           @db.Decimal(20, 2)
+  totalMonths   Int
+  paidMonths    Int               @default(0)
+  nextDueDate   DateTime?
+  status        InstallmentStatus @default(ACTIVE)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  transactions Transaction[]
+
+  @@index([userId, status, nextDueDate])
+}
+
+model SavingsAsset {
+  id            String    @id @default(cuid())
+  type          AssetType
+  name          String
+  // مقدار دارایی: گرم طلا/نقره/مس، تعداد کریپتو، یا مبلغ نقدی
+  quantity      Decimal   @db.Decimal(28, 10)
+  purchasePrice Decimal?  @db.Decimal(20, 2) // قیمت خرید هر واحد، تومان
+  notes         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([userId, type])
+  @@index([projectId])
+}
+
+model AssetPrice {
+  id         String    @id @default(cuid())
+  type       AssetType @unique
+  // قیمت بازار هر واحد به تومان؛ دستی قابل ویرایش
+  priceToman Decimal   @db.Decimal(20, 2)
+  updatedAt  DateTime  @updatedAt
+}
+
+model WeightLog {
+  id        String   @id @default(cuid())
+  weightKg  Decimal  @db.Decimal(6, 2)
+  date      DateTime @default(now())
+  notes     String?
+  createdAt DateTime @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, date])
+}
+
+model DailyHabit {
+  id          String      @id @default(cuid())
+  date        DateTime
+  workoutDone Boolean     @default(false)
+  dietStatus  DietStatus?
+  waterCups   Int         @default(0)
+  notes       String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, date])
+}
