@@ -187,6 +187,7 @@ export async function toggleTaskAction(taskId: string): Promise<void> {
     data: { isCompleted: !task.isCompleted, completedAt: !task.isCompleted ? new Date() : null },
   });
   revalidatePath("/");
+  revalidatePath("/projects");
 }
 
 // ---------- برنامه‌ریز: کارها ----------
@@ -247,6 +248,7 @@ export async function createTaskAction(formData: FormData): Promise<void> {
     });
   }
   revalidatePath("/");
+  revalidatePath("/projects");
   revalidatePath("/planner");
 }
 
@@ -261,6 +263,7 @@ export async function updateTaskAction(taskId: string, formData: FormData): Prom
     },
   });
   revalidatePath("/");
+  revalidatePath("/projects");
   revalidatePath("/planner");
 }
 
@@ -268,6 +271,7 @@ export async function deleteTaskAction(taskId: string): Promise<void> {
   await assertVisibleTask(taskId);
   await prisma.task.delete({ where: { id: taskId } });
   revalidatePath("/");
+  revalidatePath("/projects");
   revalidatePath("/planner");
 }
 

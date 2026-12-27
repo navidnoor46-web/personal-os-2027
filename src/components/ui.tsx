@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { Bot, CalendarDays, Dumbbell, FolderKanban, LayoutDashboard, LogOut, Wallet } from "lucide-react";
+import { Bot, CalendarDays, Dumbbell, FolderKanban, Home, LogOut, Wallet } from "lucide-react";
 import { dualDate } from "@/lib/format";
 import { logoutAction } from "@/app/actions";
 import type { SessionUser } from "@/lib/auth";
 import { ThemeToggle } from "@/components/theme-toggle";
 
-export function ProgressRing({ percent, size = 92 }: { percent: number; size?: number }) {
+export function ProgressRing({ percent, size = 92, label = "پیشرفت ۲۰۲۷" }: { percent: number; size?: number; label?: string }) {
   const stroke = 9;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -29,7 +29,7 @@ export function ProgressRing({ percent, size = 92 }: { percent: number; size?: n
       <div className="absolute inset-0 grid place-items-center text-center">
         <div>
           <div className="text-xl font-black">{percent.toLocaleString("fa-IR")}٪</div>
-          <div className="text-[10px] text-zinc-400">پیشرفت ۲۰۲۷</div>
+          <div className="text-[10px] text-zinc-400">{label}</div>
         </div>
       </div>
     </div>
@@ -47,13 +47,13 @@ export function ProgressBar({ percent, color }: { percent: number; color: string
   );
 }
 
-const nav: { key: string; label: string; icon: typeof LayoutDashboard; href: string; soon?: string }[] = [
-  { key: "dashboard", label: "داشبورد امروز", icon: LayoutDashboard, href: "/" },
-  { key: "projects", label: "پروژه‌ها", icon: FolderKanban, href: "/#projects" },
-  { key: "planner", label: "برنامه‌ریزی", icon: CalendarDays, href: "/planner" },
-  { key: "agents", label: "اتوماسیون و ایجنت‌ها", icon: Bot, href: "/agents" },
+const nav: { key: string; label: string; icon: typeof Home; href: string; soon?: string }[] = [
+  { key: "dashboard", label: "خانه", icon: Home, href: "/" },
+  { key: "projects", label: "پروژه‌ها", icon: FolderKanban, href: "/projects" },
+  { key: "planner", label: "برنامه‌ریز", icon: CalendarDays, href: "/planner" },
   { key: "accounting", label: "حسابداری", icon: Wallet, href: "/finance" },
   { key: "fitness", label: "فیتنس", icon: Dumbbell, href: "/fitness" },
+  { key: "agents", label: "ایجنت‌ها", icon: Bot, href: "/agents" },
 ];
 
 export function Shell({ user, children, active = "dashboard" }: { user: SessionUser; children: React.ReactNode; active?: string }) {
@@ -98,7 +98,7 @@ export function Shell({ user, children, active = "dashboard" }: { user: SessionU
 
       {/* منوی پایین موبایل */}
       <nav className="fixed inset-x-3 bottom-3 z-40 flex items-stretch justify-around rounded-3xl border border-white/10 bg-zinc-950/90 p-1.5 shadow-2xl backdrop-blur lg:hidden">
-        {nav.filter((item) => ["dashboard","planner","accounting","fitness","agents"].includes(item.key)).map((item) => (
+        {nav.filter((item) => ["dashboard","projects","planner","accounting","agents"].includes(item.key)).map((item) => (
           <Link
             key={item.key}
             href={item.href}
@@ -107,7 +107,7 @@ export function Shell({ user, children, active = "dashboard" }: { user: SessionU
             }`}
           >
             <item.icon className="h-5 w-5" />
-            {item.label.replace(" امروز", "").replace("اتوماسیون و ", "")}
+            {item.label}
           </Link>
         ))}
         <ThemeToggle className="flex-col !gap-0.5 !px-1 !py-2 !text-[10px] font-bold" />

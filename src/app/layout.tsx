@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource-variable/vazirmatn";
 import "./globals.css";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 
@@ -26,7 +25,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#09090b",
+  themeColor: "#0b1020",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -36,6 +35,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="fa" dir="rtl" suppressHydrationWarning>
       <head>
+        <link rel="preload" href="/fonts/yekan-regular.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/yekan-bold.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <script
           dangerouslySetInnerHTML={{
             __html: `try{document.documentElement.dataset.theme=localStorage.getItem("personal-os-theme")||"dark"}catch(e){document.documentElement.dataset.theme="dark"}`,

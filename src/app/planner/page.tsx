@@ -32,10 +32,10 @@ const PRIORITY_LABEL: Record<string, string> = {
 export default async function PlannerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; project?: string }>;
 }) {
   const user = await requireUser();
-  const { tab } = await searchParams;
+  const { tab, project: preselectProject } = await searchParams;
   const timeframe: TaskTimeframe = TABS.some((t) => t.value === tab)
     ? (tab as TaskTimeframe)
     : "DAILY";
@@ -116,7 +116,7 @@ export default async function PlannerPage({
           </div>
           <div>
             <label className={labelClass}>پروژه مرتبط (اختیاری)</label>
-            <select name="projectId" className={inputClass} defaultValue="">
+            <select name="projectId" className={inputClass} defaultValue={preselectProject ?? ""}>
               <option value="">بدون پروژه</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>{p.icon} {p.title}</option>
