@@ -190,6 +190,36 @@ export async function toggleTaskAction(taskId: string): Promise<void> {
   revalidatePath("/projects");
 }
 
+/**
+ * بستن روز: کارهای روزانه انجام‌نشده به فردا منتقل می‌شوند.
+ * اگر dueDate دارند یک روز جلو می‌روند؛ اگر ندارند، فردا برایشان ست می‌شود.
+ */
+export async function closeDayAction(): Promise<void> {
+  const user = await requireUser();
+  const openTasks = await prisma.task.findMany({
+    where: { ...visibleTasksWhere(user), timeframe: "DAILY", isCompleted: false },
+    select: { id: true, dueDate: true },
+  });
+  if (openTasks.length === 0) return;
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  tomorrow.setHours(12, 0, 0, 0);
+
+  await prisma.$transaction(
+    openTasks.map((task) =>
+      prisma.task.update({
+        where: { id: task.id },
+        data: { dueDate: task.dueDate ? new Date(task.dueDate.getTime() + DAY_MS) : tomorrow },
+      }),
+    ),
+  );
+  revalidatePath("/");
+  revalidatePath("/projects");
+  revalidatePath("/planner");
+}
+
 // ---------- برنامه‌ریز: کارها ----------
 
 const taskSchema = z.object({
