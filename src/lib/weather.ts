@@ -57,7 +57,7 @@ export async function getWeather(): Promise<WeatherInfo | null> {
       `&longitude=${encodeURIComponent(lon)}` +
       `&current=temperature_2m,weather_code` +
       `&daily=temperature_2m_max,weather_code&forecast_days=2&timezone=Asia%2FTehran`;
-    const res = await fetch(url, { next: { revalidate: 1800 } });
+    const res = await fetch(url, { next: { revalidate: 1800 }, signal: AbortSignal.timeout(2500) });
     if (!res.ok) return null;
     const data = (await res.json()) as {
       current?: { temperature_2m?: number; weather_code?: number };

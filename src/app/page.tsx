@@ -2,7 +2,6 @@ import Link from "next/link";
 import {
   Activity,
   AlertTriangle,
-  Bot,
   ClipboardPlus,
   CalendarClock,
   CheckCircle2,
@@ -70,11 +69,14 @@ function taskTime(date: Date | null): string | null {
 export default async function HomePage() {
   const user = await requireUser();
 
-  const [dailyTasks, projects, nearestInstallment, waitingTasks, finance, todayHabit, weather, weightLogs, weekTasks, agentActivity, recentDone] =
+  const [dailyTasks, projects, nearestInstallment, waitingTasks, finance, todayHabit, weather, weightLogs, weekTasks, recentDone] =
     await Promise.all([
       prisma.task.findMany({
         where: { ...visibleTasksWhere(user), timeframe: "DAILY" },
-        include: { project: { select: { title: true, icon: true } } },
+        select: {
+          id: true, title: true, priority: true, isCompleted: true, dueDate: true, waitingFor: true,
+          project: { select: { title: true, icon: true } },
+        },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
       }),
       prisma.project.findMany({
@@ -93,31 +95,29 @@ export default async function HomePage() {
       }),
       prisma.installment.findFirst({
         where: { userId: user.id, status: "ACTIVE" },
+        select: { title: true, monthlyAmount: true, nextDueDate: true },
         orderBy: [{ nextDueDate: { sort: "asc", nulls: "last" } }],
       }),
       prisma.task.findMany({
         where: { ...visibleTasksWhere(user), waitingFor: { not: null }, isCompleted: false },
-        include: { project: { select: { title: true, icon: true } } },
+        select: { waitingFor: true, lastFollowUp: true, createdAt: true },
         orderBy: [{ lastFollowUp: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
       }),
       financeSummary(user.id),
       prisma.dailyHabit.findUnique({
         where: { userId_date: { userId: user.id, date: habitDate() } },
+        select: { waterCups: true, workoutDone: true, dietStatus: true },
       }),
       getWeather(),
       prisma.weightLog.findMany({
         where: { userId: user.id },
+        select: { weightKg: true },
         orderBy: [{ date: "desc" }, { createdAt: "desc" }],
         take: 2,
       }),
       prisma.task.findMany({
         where: { ...visibleTasksWhere(user), timeframe: { in: ["DAILY", "WEEKLY"] } },
         select: { dueDate: true, createdAt: true, isCompleted: true },
-      }),
-      prisma.agentActivityLog.findMany({
-        where: { userId: user.id },
-        orderBy: { createdAt: "desc" },
-        take: 5,
       }),
       prisma.task.findMany({
         where: {
@@ -575,7 +575,7 @@ export default async function HomePage() {
       <div className="mt-9 grid gap-5 xl:grid-cols-[2fr_1fr]">
         <section
           className="animate-rise rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
-          style={{ animationDelay: "260ms" }}
+          style={{ animationDelay: "240ms" }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg font-black">
@@ -638,7 +638,7 @@ export default async function HomePage() {
 
         <section
           className="animate-rise rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
-          style={{ animationDelay: "330ms" }}
+          style={{ animationDelay: "240ms" }}
         >
           <h2 className="flex items-center gap-2 text-lg font-black">
             <Target className="h-5 w-5 text-amber-400" /> ساعت‌های شلوغ هفته
@@ -679,7 +679,7 @@ export default async function HomePage() {
 
 
       {/* میانبرهای سریع */}
-      <section className="animate-rise mt-8" style={{ animationDelay: "360ms" }} aria-label="میانبرهای سریع">
+      <section className="animate-rise mt-8" style={{ animationDelay: "240ms" }} aria-label="میانبرهای سریع">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <a
             href="#quick-add-task"
@@ -709,7 +709,7 @@ export default async function HomePage() {
       <div className="mt-5 grid gap-5 xl:grid-cols-2">
         <section
           className="animate-rise rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
-          style={{ animationDelay: "400ms" }}
+          style={{ animationDelay: "240ms" }}
         >
           <h2 className="flex items-center gap-2 text-lg font-black">
             <Activity className="h-5 w-5 text-emerald-400" /> عادت‌های امروز
@@ -783,7 +783,7 @@ export default async function HomePage() {
 
         <section
           className="animate-rise rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
-          style={{ animationDelay: "440ms" }}
+          style={{ animationDelay: "240ms" }}
         >
           <h2 className="flex items-center gap-2 text-lg font-black">
             <TrendingUp className="h-5 w-5 text-teal-400" /> روند پیشرفت هفته
@@ -819,7 +819,7 @@ export default async function HomePage() {
 
       {/* پروژه‌های فعال */}
       {projectCards.length > 0 ? (
-        <section className="animate-rise mt-8" style={{ animationDelay: "480ms" }}>
+        <section className="animate-rise mt-8" style={{ animationDelay: "240ms" }}>
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-xl font-black">
               <FolderKanban className="h-5 w-5 text-teal-400" /> پروژه‌های فعال
@@ -859,43 +859,9 @@ export default async function HomePage() {
         </section>
       ) : null}
 
-      {/* فعالیت اخیر ایجنت‌ها */}
-      <section
-        className="animate-rise mt-8 rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-6"
-        style={{ animationDelay: "560ms" }}
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-lg font-black">
-            <Bot className="h-5 w-5 text-violet-400" /> فعالیت اخیر ایجنت‌ها
-          </h2>
-          <Link href="/agents" className="text-xs font-bold text-violet-300 hover:text-violet-200">
-            هاب ایجنت‌ها ←
-          </Link>
-        </div>
-        {agentActivity.length === 0 ? (
-          <p className="mt-4 text-sm leading-7 text-zinc-400">
-            هنوز فعالیتی ثبت نشده؛ از هاب ایجنت‌ها کلید بساز و ایجنت‌هات رو وصل کن تا کارهاشون اینجا دیده بشه 🤖
-          </p>
-        ) : (
-          <ul className="mt-4 grid gap-2">
-            {agentActivity.map((log) => (
-              <li key={log.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-white/[0.04] px-4 py-3 text-sm">
-                <span className="rounded-full bg-violet-500/20 px-2.5 py-0.5 text-[11px] font-black text-violet-300">
-                  {log.agentName}
-                </span>
-                <span className="min-w-0 flex-1 leading-6">{log.summary}</span>
-                <span className="text-[11px] text-zinc-500">
-                  {new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short" }).format(log.createdAt)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
       {/* بستن روز */}
       {openCount > 0 ? (
-        <section className="animate-rise mt-8" style={{ animationDelay: "400ms" }}>
+        <section className="animate-rise mt-8" style={{ animationDelay: "240ms" }}>
           <details className="group rounded-[2rem] border border-indigo-400/25 bg-gradient-to-l from-indigo-500/15 to-white/[0.03] p-5 sm:p-6">
             <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
               <span className="flex items-center gap-2.5 font-black">

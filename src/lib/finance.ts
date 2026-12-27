@@ -19,9 +19,9 @@ export const ASSET_UNIT: Record<string, string> = {
 /** خلاصه مالی کاربر: نقدینگی حساب‌ها + ارزش روز دارایی‌ها + ارزش خالص */
 export async function financeSummary(userId: string) {
   const [accounts, assets, prices, smsNeedsReview] = await Promise.all([
-    prisma.bankAccount.findMany({ where: { userId, isActive: true } }),
-    prisma.savingsAsset.findMany({ where: { userId } }),
-    prisma.assetPrice.findMany(),
+    prisma.bankAccount.findMany({ where: { userId, isActive: true }, select: { balance: true } }),
+    prisma.savingsAsset.findMany({ where: { userId }, select: { type: true, quantity: true, projectId: true } }),
+    prisma.assetPrice.findMany({ select: { type: true, priceToman: true } }),
     prisma.rawSmsLog.count({ where: { userId, status: "NEEDS_REVIEW" } }),
   ]);
   const priceByType = new Map(prices.map((p) => [p.type, Number(p.priceToman)]));
