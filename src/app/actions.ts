@@ -386,3 +386,381 @@ export async function testWebhookAction(
       : `❌ ارسال تست ناموفق بود${result.status ? ` (پاسخ ${result.status})` : ""}${result.error ? `: ${result.error}` : ""}`,
   };
 }
+
+// ---------- حسابداری ----------
+
+const money = (value: FormDataEntryValue | null) =>
+  String(value ?? "").replace(/[^\d.]/g, "") || "0";
+
+async function assertOwnAccount(accountId: string) {
+  const user = await requireUser();
+  const account = await prisma.bankAccount.findFirst({ where: { id: accountId, userId: user.id } });
+  if (!account) redirect("/finance");
+  return { user, account };
+}
+
+export async function createAccountAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  await prisma.bankAccount.create({
+    data: {
+      name: z.string().trim().min(2).max(80).parse(formData.get("name")),
+      bankName: String(formData.get("bankName") ?? "").trim() || null,
+      // سرشماره پیامک بانک در فیلد شماره حساب نگه داشته می‌شود تا پارسر پیامک را به حساب وصل کند.
+      accountNumber: String(formData.get("smsSender") ?? "").trim() || null,
+      cardLast4: String(formData.get("cardLast4") ?? "").replace(/\D/g, "").slice(-4) || null,
+      balance: money(formData.get("balance")),
+      userId: user.id,
+    },
+  });
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+export async function updateAccountAction(accountId: string, formData: FormData): Promise<void> {
+  await assertOwnAccount(accountId);
+  await prisma.bankAccount.update({
+    where: { id: accountId },
+    data: {
+      name: z.string().trim().min(2).max(80).parse(formData.get("name")),
+      bankName: String(formData.get("bankName") ?? "").trim() || null,
+      accountNumber: String(formData.get("smsSender") ?? "").trim() || null,
+      cardLast4: String(formData.get("cardLast4") ?? "").replace(/\D/g, "").slice(-4) || null,
+      balance: money(formData.get("balance")),
+    },
+  });
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+export async function deleteAccountAction(accountId: string): Promise<void> {
+  const { user } = await assertOwnAccount(accountId);
+  await prisma.bankAccount.deleteMany({ where: { id: accountId, userId: user.id } });
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+/** انتقال بین دو حساب: دو تراکنش + جابه‌جایی موجودی در یک تراکنش دیتابیسی */
+export async function transferAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const fromId = String(formData.get("fromId") ?? "");
+  const toId = String(formData.get("toId") ?? "");
+  const amount = money(formData.get("amount"));
+  if (!fromId || !toId || fromId === toId || Number(amount) <= 0) return;
+  const [from, to] = await Promise.all([
+    prisma.bankAccount.findFirst({ where: { id: fromId, userId: user.id } }),
+    prisma.bankAccount.findFirst({ where: { id: toId, userId: user.id } }),
+  ]);
+  if (!from || !to) return;
+  await prisma.$transaction([
+    prisma.bankAccount.update({ where: { id: fromId }, data: { balance: { decrement: amount } } }),
+    prisma.bankAccount.update({ where: { id: toId }, data: { balance: { increment: amount } } }),
+    prisma.transaction.create({
+      data: {
+        type: "EXPENSE",
+        amount,
+        category: "انتقال",
+        description: `انتقال به ${to.name}`,
+        bankAccountId: fromId,
+        userId: user.id,
+      },
+    }),
+    prisma.transaction.create({
+      data: {
+        type: "INCOME",
+        amount,
+        category: "انتقال",
+        description: `انتقال از ${from.name}`,
+        bankAccountId: toId,
+        userId: user.id,
+      },
+    }),
+  ]);
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+export async function createTransactionAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const type = z.enum(["INCOME", "EXPENSE"]).parse(formData.get("type"));
+  const amount = money(formData.get("amount"));
+  const bankAccountId = String(formData.get("bankAccountId") ?? "") || null;
+  const projectId = String(formData.get("projectId") ?? "") || null;
+  const dateValue = String(formData.get("date") ?? "");
+
+  const ops = [
+    prisma.transaction.create({
+      data: {
+        type,
+        amount,
+        category: String(formData.get("category") ?? "").trim() || null,
+        description: String(formData.get("description") ?? "").trim() || null,
+        date: dateValue ? new Date(dateValue) : new Date(),
+        bankAccountId,
+        projectId,
+        userId: user.id,
+      },
+    }),
+  ];
+  if (bankAccountId) {
+    const account = await prisma.bankAccount.findFirst({
+      where: { id: bankAccountId, userId: user.id },
+      select: { id: true },
+    });
+    if (account) {
+      ops.push(
+        prisma.bankAccount.update({
+          where: { id: bankAccountId },
+          data: {
+            balance:
+              type === "INCOME" ? { increment: amount } : { decrement: amount },
+          },
+        }) as never,
+      );
+    }
+  }
+  await prisma.$transaction(ops as never[]);
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+export async function deleteTransactionAction(transactionId: string): Promise<void> {
+  const user = await requireUser();
+  await prisma.transaction.deleteMany({ where: { id: transactionId, userId: user.id } });
+  revalidatePath("/finance");
+}
+
+/** تأیید یک‌کلیکی پیامک نیازمند بررسی و انتساب به حساب */
+export async function approveSmsAction(smsId: string, formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const sms = await prisma.rawSmsLog.findFirst({ where: { id: smsId, userId: user.id } });
+  if (!sms) return;
+  const bankAccountId = String(formData.get("bankAccountId") ?? "");
+  const account = await prisma.bankAccount.findFirst({
+    where: { id: bankAccountId, userId: user.id },
+  });
+  if (!account) return;
+  const type = z.enum(["INCOME", "EXPENSE"]).parse(
+    formData.get("type") ?? sms.parsedType ?? "EXPENSE",
+  );
+  const amount = money(formData.get("amount")) !== "0"
+    ? money(formData.get("amount"))
+    : (sms.parsedAmount?.toString() ?? "0");
+
+  await prisma.$transaction(async (tx) => {
+    const transaction =
+      Number(amount) > 0
+        ? await tx.transaction.create({
+            data: {
+              type,
+              amount,
+              category: "پیامک بانکی",
+              description: sms.rawText.slice(0, 200),
+              bankAccountId: account.id,
+              userId: user.id,
+            },
+          })
+        : null;
+    // قانون طلایی: مانده پیامک موجودی را دقیق همگام می‌کند؛ وگرنه مبلغ اعمال می‌شود.
+    await tx.bankAccount.update({
+      where: { id: account.id },
+      data: {
+        balance: sms.parsedBalance
+          ? sms.parsedBalance
+          : type === "INCOME"
+            ? { increment: amount }
+            : { decrement: amount },
+      },
+    });
+    await tx.rawSmsLog.update({
+      where: { id: sms.id },
+      data: {
+        status: "PARSED",
+        bankAccountId: account.id,
+        transactionId: transaction?.id ?? null,
+        parsedType: type,
+        parsedAmount: Number(amount) > 0 ? amount : sms.parsedAmount,
+      },
+    });
+  });
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+export async function ignoreSmsAction(smsId: string): Promise<void> {
+  const user = await requireUser();
+  await prisma.rawSmsLog.updateMany({
+    where: { id: smsId, userId: user.id },
+    data: { status: "IGNORED" },
+  });
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+// ---------- اقساط ----------
+
+export async function createInstallmentAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const nextDue = String(formData.get("nextDueDate") ?? "");
+  await prisma.installment.create({
+    data: {
+      title: z.string().trim().min(2).max(120).parse(formData.get("title")),
+      provider: String(formData.get("provider") ?? "").trim() || null,
+      totalAmount: money(formData.get("totalAmount")),
+      monthlyAmount: money(formData.get("monthlyAmount")),
+      totalMonths: z.coerce.number().int().min(1).max(360).parse(formData.get("totalMonths")),
+      paidMonths: z.coerce.number().int().min(0).default(0).parse(formData.get("paidMonths") ?? 0),
+      nextDueDate: nextDue ? new Date(nextDue) : null,
+      projectId: String(formData.get("projectId") ?? "") || null,
+      userId: user.id,
+    },
+  });
+  revalidatePath("/finance");
+}
+
+export async function deleteInstallmentAction(installmentId: string): Promise<void> {
+  const user = await requireUser();
+  await prisma.installment.deleteMany({ where: { id: installmentId, userId: user.id } });
+  revalidatePath("/finance");
+}
+
+/** پرداخت قسط این ماه: paidMonths+1، کسر از حساب، ثبت تراکنش هزینه */
+export async function payInstallmentAction(installmentId: string, formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const installment = await prisma.installment.findFirst({
+    where: { id: installmentId, userId: user.id },
+  });
+  if (!installment || installment.status !== "ACTIVE") return;
+  const bankAccountId = String(formData.get("bankAccountId") ?? "") || null;
+  const account = bankAccountId
+    ? await prisma.bankAccount.findFirst({ where: { id: bankAccountId, userId: user.id } })
+    : null;
+
+  const paidMonths = installment.paidMonths + 1;
+  const nextDue = installment.nextDueDate ? new Date(installment.nextDueDate) : new Date();
+  nextDue.setMonth(nextDue.getMonth() + 1);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.installment.update({
+      where: { id: installmentId },
+      data: {
+        paidMonths,
+        nextDueDate: nextDue,
+        status: paidMonths >= installment.totalMonths ? "PAID" : "ACTIVE",
+      },
+    });
+    await tx.transaction.create({
+      data: {
+        type: "EXPENSE",
+        amount: installment.monthlyAmount,
+        category: "قسط",
+        description: `قسط ${installment.title}${installment.provider ? ` (${installment.provider})` : ""} — ماه ${paidMonths}`,
+        bankAccountId: account?.id ?? null,
+        installmentId,
+        projectId: installment.projectId,
+        userId: user.id,
+      },
+    });
+    if (account) {
+      await tx.bankAccount.update({
+        where: { id: account.id },
+        data: { balance: { decrement: installment.monthlyAmount } },
+      });
+    }
+  });
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+// ---------- دارایی‌های ضدتورم ----------
+
+export async function createAssetAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  await prisma.savingsAsset.create({
+    data: {
+      type: z.enum(["GOLD", "SILVER", "COPPER", "CRYPTO", "CASH"]).parse(formData.get("type")),
+      name: z.string().trim().min(1).max(120).parse(formData.get("name")),
+      quantity: money(formData.get("quantity")),
+      purchasePrice:
+        money(formData.get("purchasePrice")) !== "0" ? money(formData.get("purchasePrice")) : null,
+      projectId: String(formData.get("projectId") ?? "") || null,
+      notes: String(formData.get("notes") ?? "").trim() || null,
+      userId: user.id,
+    },
+  });
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+export async function deleteAssetAction(assetId: string): Promise<void> {
+  const user = await requireUser();
+  await prisma.savingsAsset.deleteMany({ where: { id: assetId, userId: user.id } });
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+export async function updateAssetPriceAction(formData: FormData): Promise<void> {
+  await requireUser();
+  const type = z.enum(["GOLD", "SILVER", "COPPER", "CRYPTO", "CASH"]).parse(formData.get("type"));
+  const priceToman = money(formData.get("priceToman"));
+  await prisma.assetPrice.upsert({
+    where: { type },
+    update: { priceToman },
+    create: { type, priceToman },
+  });
+  revalidatePath("/finance");
+  revalidatePath("/");
+}
+
+// ---------- فیتنس ----------
+
+export async function logWeightAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const weightKg = money(formData.get("weightKg"));
+  if (Number(weightKg) <= 0) return;
+  const dateValue = String(formData.get("date") ?? "");
+  await prisma.weightLog.create({
+    data: {
+      weightKg,
+      date: dateValue ? new Date(`${dateValue}T12:00:00Z`) : new Date(),
+      userId: user.id,
+    },
+  });
+  revalidatePath("/fitness");
+  revalidatePath("/");
+}
+
+export async function deleteWeightAction(weightId: string): Promise<void> {
+  const user = await requireUser();
+  await prisma.weightLog.deleteMany({ where: { id: weightId, userId: user.id } });
+  revalidatePath("/fitness");
+}
+
+/** ثبت/به‌روزرسانی عادت امروز؛ فقط فیلدهای ارسال‌شده تغییر می‌کنند */
+export async function updateHabitAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const { habitDate } = await import("@/lib/finance");
+  const date = habitDate();
+  const data: {
+    workoutDone?: boolean;
+    dietStatus?: "GREEN" | "YELLOW" | "RED";
+    waterCups?: number;
+  } = {};
+  if (formData.has("workoutDone")) data.workoutDone = formData.get("workoutDone") === "1";
+  if (formData.has("dietStatus")) {
+    data.dietStatus = z.enum(["GREEN", "YELLOW", "RED"]).parse(formData.get("dietStatus"));
+  }
+  if (formData.has("waterDelta")) {
+    const existing = await prisma.dailyHabit.findUnique({
+      where: { userId_date: { userId: user.id, date } },
+    });
+    const delta = Number(formData.get("waterDelta") ?? 0);
+    data.waterCups = Math.max(0, (existing?.waterCups ?? 0) + delta);
+  }
+  await prisma.dailyHabit.upsert({
+    where: { userId_date: { userId: user.id, date } },
+    update: data,
+    create: { date, userId: user.id, ...data },
+  });
+  revalidatePath("/fitness");
+  revalidatePath("/");
+}

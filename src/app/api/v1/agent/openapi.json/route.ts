@@ -116,6 +116,41 @@ export async function GET() {
           responses: { "200": { description: "قدم به‌روز شد و درصد پیشرفت جدید برگشت" }, "404": errorResponse },
         },
       },
+      "/sms/ingest": {
+        post: {
+          operationId: "ingestSms",
+          summary: "دریافت و پردازش پیامک بانکی؛ مانده موجودی را همگام می‌کند (Scope: finance:write)",
+          requestBody: jsonBody(
+            {
+              text: { type: "string", description: "متن خام پیامک بانک" },
+              sender: { type: "string", description: "سرشماره ارسال‌کننده" },
+              receivedAt: { type: "string", format: "date-time" },
+            },
+            ["text"],
+          ),
+          responses: {
+            "201": { description: "پیامک پردازش و روی حساب اعمال شد" },
+            "202": { description: "پیامک ذخیره شد ولی نیازمند بررسی دستی است" },
+            "401": errorResponse,
+            "403": errorResponse,
+          },
+        },
+      },
+      "/fitness/log": {
+        post: {
+          operationId: "logFitness",
+          summary: "ثبت وزن یا عادت روزانه (Scope: fitness:write)",
+          requestBody: jsonBody({
+            weightKg: { type: "number" },
+            date: { type: "string", format: "date-time" },
+            workoutDone: { type: "boolean" },
+            dietStatus: { type: "string", enum: ["GREEN", "YELLOW", "RED"] },
+            waterCups: { type: "integer", minimum: 0 },
+            notes: { type: "string" },
+          }),
+          responses: { "201": { description: "ثبت شد" }, "400": errorResponse, "401": errorResponse, "403": errorResponse },
+        },
+      },
       "/tasks": {
         post: {
           operationId: "createTask",

@@ -1,12 +1,13 @@
 import Link from "next/link";
-import { AlertTriangle, Bot, CheckCircle2, Circle, Flame, Lock, PartyPopper, Trophy, Users } from "lucide-react";
+import { AlertTriangle, Bot, CheckCircle2, Circle, Dumbbell, Flame, GlassWater, Lock, PartyPopper, Trophy, Users, Wallet } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
 import { overallPercent, projectProgress, visibleProjectsWhere, visibleTasksWhere } from "@/lib/projects";
 import { dualDate, formatNumber, formatToman } from "@/lib/format";
 import { ProgressBar, ProgressRing, Shell } from "@/components/ui";
 import { NewProjectButton } from "@/components/new-project";
-import { toggleStepAction, toggleTaskAction } from "@/app/actions";
+import { toggleStepAction, toggleTaskAction, updateHabitAction } from "@/app/actions";
+import { financeSummary, habitDate } from "@/lib/finance";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export default async function DashboardPage() {
   const user = await requireUser();
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-  const [projects, mustDo, todayTasks, recentDone, agentLogs] = await Promise.all([
+  const [projects, mustDo, todayTasks, recentDone, agentLogs, finance, todayHabit] = await Promise.all([
     prisma.project.findMany({
       where: { ...visibleProjectsWhere(user), status: { in: ["ACTIVE", "PAUSED", "COMPLETED"] } },
       include: { steps: { orderBy: { order: "asc" } }, user: { select: { name: true } } },
@@ -45,6 +46,10 @@ export default async function DashboardPage() {
       orderBy: { createdAt: "desc" },
       take: 6,
     }),
+    financeSummary(user.id),
+    prisma.dailyHabit.findUnique({
+      where: { userId_date: { userId: user.id, date: habitDate() } },
+    }),
   ]);
 
   const active = projects.filter((p) => p.status === "ACTIVE");
@@ -68,6 +73,20 @@ export default async function DashboardPage() {
           <NewProjectButton />
         </div>
       </header>
+
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Link href="/finance" className="inline-flex items-center gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-400/10 px-4 py-2.5 text-sm">
+          <Wallet className="h-4 w-4 text-emerald-300" />
+          ارزش خالص کل: <b className="text-emerald-200">{formatToman(finance.netWorth)}</b>
+          <span className="text-xs text-zinc-400">(نقدینگی {formatToman(finance.bankTotal)} + دارایی {formatToman(finance.assetsTotal)})</span>
+        </Link>
+        {finance.smsNeedsReview > 0 ? (
+          <Link href="/finance?tab=transactions" className="inline-flex items-center gap-1.5 rounded-2xl border border-red-400/40 bg-red-500/10 px-4 py-2.5 text-sm font-bold text-red-300">
+            <AlertTriangle className="h-4 w-4" />
+            {formatNumber(finance.smsNeedsReview)} پیامک نیازمند بررسی
+          </Link>
+        ) : null}
+      </div>
 
       {mustDo.length > 0 ? (
         <section className="mt-6 rounded-3xl border border-red-400/40 bg-red-500/10 p-4 shadow-[0_0_30px_rgba(239,68,68,.25)]">
@@ -137,7 +156,20 @@ export default async function DashboardPage() {
                     </p>
                   ) : null}
                   {project.budgetGoal ? (
-                    <p className="mt-2 text-xs text-zinc-500">هدف بودجه: {formatToman(project.budgetGoal.toString())}</p>
+                    <div className="mt-3">
+                      <div className="flex justify-between text-xs text-zinc-500">
+                        <span>تأمین بودجه از دارایی ضدتورم</span>
+                        <span>
+                          {formatToman(Math.round(finance.fundedByProject.get(project.id) ?? 0))} از {formatToman(project.budgetGoal.toString())}
+                        </span>
+                      </div>
+                      <div className="mt-1">
+                        <ProgressBar
+                          percent={Math.min(100, Math.round(((finance.fundedByProject.get(project.id) ?? 0) / Number(project.budgetGoal)) * 100))}
+                          color="#f59e0b"
+                        />
+                      </div>
+                    </div>
                   ) : null}
 
                   <div className="mt-4 flex-1 rounded-2xl bg-black/25 p-3">
@@ -167,7 +199,7 @@ export default async function DashboardPage() {
         )}
       </section>
 
-      <section className="mt-8 grid gap-4 lg:grid-cols-3">
+      <section className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-5">
           <h2 className="font-black">کارهای امروز</h2>
           {todayTasks.length === 0 ? (
@@ -227,6 +259,32 @@ export default async function DashboardPage() {
               ))}
             </ul>
           )}
+        </div>
+        <div className="rounded-3xl border border-white/10 bg-white/[0.04] p-5">
+          <h2 className="flex items-center gap-2 font-black">
+            <Dumbbell className="h-4 w-4 text-emerald-400" /> فیتنس امروز
+          </h2>
+          <form action={updateHabitAction} className="mt-3">
+            <input type="hidden" name="workoutDone" value={todayHabit?.workoutDone ? "0" : "1"} />
+            <button className={`w-full rounded-2xl px-3 py-3 text-sm font-extrabold transition ${todayHabit?.workoutDone ? "bg-emerald-500 text-emerald-950" : "bg-white/5 text-zinc-200 hover:bg-white/10"}`}>
+              {todayHabit?.workoutDone ? "ورزش انجام شد ✅" : "ورزش امروز رو انجام دادم"}
+            </button>
+          </form>
+          <div className="mt-3 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1 text-sm text-zinc-300">
+              <GlassWater className="h-4 w-4 text-sky-400" /> آب: {formatNumber(todayHabit?.waterCups ?? 0)} لیوان
+            </span>
+            <form action={updateHabitAction}>
+              <input type="hidden" name="waterDelta" value="1" />
+              <button className="rounded-xl bg-sky-500 px-3 py-1.5 text-sm font-extrabold text-sky-950 hover:bg-sky-400">+۱ لیوان</button>
+            </form>
+          </div>
+          <p className="mt-2 text-sm text-zinc-400">
+            تغذیه: {todayHabit?.dietStatus === "GREEN" ? "🟢 سالم" : todayHabit?.dietStatus === "YELLOW" ? "🟡 متوسط" : todayHabit?.dietStatus === "RED" ? "🔴 ضعیف" : "ثبت نشده"}
+          </p>
+          <Link href="/fitness" className="mt-2 inline-block text-sm font-bold text-emerald-300 hover:text-emerald-200">
+            صفحه فیتنس ←
+          </Link>
         </div>
       </section>
     </Shell>
