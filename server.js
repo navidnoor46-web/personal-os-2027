@@ -899,7 +899,8 @@ async function handleRequest(req, res) {
       const { text, sender, receivedAt } = body;
       if (!text) return sendJson(res, 400, { error: 'فیلد text الزامی است.' });
       const result = processIncomingSms(text, sender, receivedAt, auth.key.name);
-      return sendJson(res, 200, { ok: true, ...result });
+      const status = result.rawEntry && result.rawEntry.status === 'PARSED' ? 201 : 202;
+      return sendJson(res, status, { ok: true, ...result });
     }
 
     if (method === 'POST' && pathname === '/api/v1/agent/fitness/log') {
