@@ -669,6 +669,8 @@ function processIncomingSms(text, sender, receivedAt, agentName = 'SMS-Bridge') 
         accountId: acc.id,
         projectId: null,
         note: parsed.note,
+        counterparty: '',
+        categorized: false,
         date: formatIsoDateInTehran(receivedAt ? new Date(receivedAt) : new Date()),
         source: 'SMS'
       };
@@ -1276,6 +1278,20 @@ async function handleRequest(req, res) {
       return sendJson(res, 201, { ok: true, transaction: tx });
     }
 
+    const txPatch = pathname.match(/^\/api\/finance\/transactions\/([^/]+)$/);
+    if (method === 'PATCH' && txPatch) {
+      const tx = store.finance.transactions.find(t => t.id === txPatch[1]);
+      if (!tx) return sendJson(res, 404, { error: 'تراکنش پیدا نشد.' });
+      const b = await readBody(req);
+      if (b.category !== undefined) tx.category = String(b.category).trim() || tx.category;
+      if (b.counterparty !== undefined) tx.counterparty = String(b.counterparty).trim();
+      if (b.note !== undefined) tx.note = String(b.note).trim();
+      if (b.projectId !== undefined) tx.projectId = b.projectId || null;
+      tx.categorized = true;
+      saveStore();
+      return sendJson(res, 200, { ok: true, transaction: tx });
+    }
+
     const txDel = pathname.match(/^\/api\/finance\/transactions\/([^/]+)$/);
     if (method === 'DELETE' && txDel) {
       const idx = store.finance.transactions.findIndex(t => t.id === txDel[1]);
@@ -1328,10 +1344,12 @@ async function handleRequest(req, res) {
         id: uid('tx'),
         type,
         amount,
-        category: type === 'INCOME' ? 'واریز بانکی' : 'هزینه بانکی',
+        category: b.category || (type === 'INCOME' ? 'واریز بانکی' : 'هزینه بانکی'),
         accountId: acc.id,
         projectId: b.projectId || null,
         note: b.note || log.parsed?.note || 'تایید دستی پیامک',
+        counterparty: b.counterparty || '',
+        categorized: Boolean(b.category || b.counterparty),
         date: formatIsoDateInTehran(),
         source: 'SMS'
       });

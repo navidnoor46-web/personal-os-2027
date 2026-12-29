@@ -717,6 +717,36 @@ function renderFinance() {
           </div>
         ` : ''}
 
+
+        ${finance.transactions.filter(tx => tx.source === 'SMS' && !tx.categorized).length ? `
+          <div class="card stack-sm" style="border-color:var(--accent)">
+            <h3 class="card-title">🏷️ تراکنش‌های پیامکی منتظر دسته‌بندی (${fa(finance.transactions.filter(tx => tx.source === 'SMS' && !tx.categorized).length)})</h3>
+            <div class="small muted">مشخص کن هر واریز از کجا اومده و هر برداشت کجا خرج شده.</div>
+            ${finance.transactions.filter(tx => tx.source === 'SMS' && !tx.categorized).map(tx => {
+              const acc = finance.accounts.find(a => a.id === tx.accountId)?.name || '—';
+              const cats = tx.type === 'INCOME' ? ['حقوق','فروش','طلب','وام','سود','هدیه','سایر درآمد'] : ['خوراک','خرید خانه','قسط','قبض','حمل‌ونقل','درمان','کسب‌وکار','سایر هزینه'];
+              return `
+              <div class="list-item" style="flex-direction:column;align-items:stretch">
+                <div class="row-between">
+                  <div class="strong">${tx.type==='INCOME'?'⬇️ واریز':'⬆️ برداشت'} · ${esc(acc)}</div>
+                  <strong class="num" style="color:${tx.type==='INCOME'?'var(--ok)':'var(--danger)'}">${tx.type==='INCOME'?'+':'−'}${toman(tx.amount)}</strong>
+                </div>
+                <form class="stack-sm" data-categorize-tx="${esc(tx.id)}">
+                  <div class="row">
+                    <input type="text" name="counterparty" placeholder="${tx.type==='INCOME'?'از طرف چه کسی / از کجا؟':'به چه کسی / کجا خرج شد؟'}" style="flex:2" required />
+                    <select name="category" style="flex:1">${cats.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
+                  </div>
+                  <div class="row">
+                    <input type="text" name="note" placeholder="توضیح (اختیاری)" style="flex:2" />
+                    <select name="projectId" style="flex:1"><option value="">بدون پروژه</option>${projects.map(pr => `<option value="${esc(pr.id)}">${esc(pr.title)}</option>`).join('')}</select>
+                    <button type="submit" class="btn btn-ok btn-sm">ثبت دسته‌بندی ✓</button>
+                  </div>
+                </form>
+              </div>`;
+            }).join('')}
+          </div>
+        ` : ''}
+
         <div class="grid grid-2">
           <div class="card stack-sm">
             <h3 class="card-title">ثبت تراکنش دستی</h3>
@@ -756,7 +786,7 @@ function renderFinance() {
             return `
               <div class="list-item">
                 <div>
-                  <div class="strong">${esc(tx.note || tx.category)}</div>
+                  <div class="strong">${esc(tx.counterparty ? tx.counterparty + ' · ' + tx.category : (tx.note || tx.category))}</div>
                   <div class="small muted">${fa(j.jd)} ${J_MONTHS[j.jm - 1]} · ${esc(acc)} · <span class="badge">${esc(tx.source)}</span></div>
                 </div>
                 <div class="row">
@@ -1397,6 +1427,10 @@ document.addEventListener('submit', async (e) => {
       const res = await api('/api/finance/sms/test', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd)) });
       toast(res.rawEntry.status === 'PARSED' ? 'پیامک پردازش و مانده همگام شد ✓' : `وضعیت پیامک: ${res.rawEntry.status}`);
       return loadBootstrap();
+    }
+    if (f.dataset.categorizeTx) {
+      await api(`/api/finance/transactions/${f.dataset.categorizeTx}`, { method: 'PATCH', body: JSON.stringify(Object.fromEntries(fd)) });
+      toast('دسته‌بندی ثبت شد ✓'); return loadBootstrap();
     }
     if (f.dataset.approveSms) {
       await api(`/api/finance/sms/${f.dataset.approveSms}/approve`, { method: 'POST', body: JSON.stringify(Object.fromEntries(fd)) });
