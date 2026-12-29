@@ -1,72 +1,44 @@
-/* Service Worker سبک و امن سیستم عامل شخصی ۲۰۲۷
-   - فقط فایل‌های استاتیک و صفحه آفلاین کش می‌شوند.
-   - مسیرهای /api/* و هر درخواست احراز هویت‌دار/غیر GET هرگز کش نمی‌شوند. */
-const CACHE = "personal-os-static-v2";
-const PRECACHE = [
-  "/offline.html",
-  "/manifest.webmanifest",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/apple-touch-icon.png",
+const CACHE_NAME = 'personal-os-calm-v2';
+const STATIC_ASSETS = [
+  '/',
+  '/index.html',
+  '/styles.css',
+  '/app.js',
+  '/manifest.json',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/apple-touch-icon.png'
 ];
 
-self.addEventListener("install", (event) => {
+self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)).then(() => self.skipWaiting()),
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).then(() => self.skipWaiting())
   );
 });
 
-self.addEventListener("activate", (event) => {
+self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    ).then(() => self.clients.claim())
   );
 });
 
-self.addEventListener("fetch", (event) => {
-  const { request } = event;
-  const url = new URL(request.url);
-
-  // فقط GET هم‌مبدأ؛ API و درخواست‌های احراز هویت‌دار همیشه از شبکه
-  if (
-    request.method !== "GET" ||
-    url.origin !== self.location.origin ||
-    url.pathname.startsWith("/api/") ||
-    url.searchParams.has("_rsc") ||
-    request.headers.has("authorization")
-  ) {
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  // Never cache API calls or non-GET requests
+  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/')) {
     return;
   }
-
-  // ناوبری صفحه‌ها: شبکه اول، در آفلاین صفحه آفلاین (خود صفحه‌ها کش نمی‌شوند)
-  if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request).catch(() => caches.match("/offline.html")),
-    );
-    return;
-  }
-
-  // فایل‌های استاتیک Next و آیکون/فونت/تصویر: کش اول
-  const isStatic =
-    url.pathname.startsWith("/_next/static/") ||
-    url.pathname.startsWith("/icons/") ||
-    url.pathname.startsWith("/fonts/") ||
-    /\.(?:png|jpg|jpeg|svg|webp|woff2?|css|js)$/.test(url.pathname);
-  if (isStatic) {
-    event.respondWith(
-      caches.match(request).then(
-        (cached) =>
-          cached ||
-          fetch(request).then((response) => {
-            if (response.ok) {
-              const copy = response.clone();
-              caches.open(CACHE).then((cache) => cache.put(request, copy));
-            }
-            return response;
-          }),
-      ),
-    );
-  }
+  event.respondWith(
+    fetch(event.request)
+      .then((res) => {
+        if (res && res.status === 200 && url.origin === self.location.origin) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
+  );
 });
