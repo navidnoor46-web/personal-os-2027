@@ -44,6 +44,19 @@ object Prefs {
      * آدرس کامل اندپوینت دریافت پیامک.
      * کاربر می‌تواند آدرس پایه سرور (https://your-domain.ir) یا آدرس کامل را وارد کند.
      */
+    fun smsHash(sender: String?, text: String, dateMs: Long): String =
+        (sender ?: "") + "|" + dateMs + "|" + text.hashCode()
+
+    fun isSent(context: Context, hash: String): Boolean =
+        (prefs(context).getStringSet("sent_hashes", emptySet()) ?: emptySet()).contains(hash)
+
+    fun markSent(context: Context, hash: String) {
+        val set = HashSet(prefs(context).getStringSet("sent_hashes", emptySet()) ?: emptySet())
+        set.add(hash)
+        val trimmed = if (set.size > 500) set.toList().takeLast(500).toSet() else set
+        prefs(context).edit().putStringSet("sent_hashes", trimmed).apply()
+    }
+
     fun ingestUrl(context: Context): String {
         val base = getServerUrl(context).trimEnd('/')
         return if (base.endsWith("/api/v1/agent/sms/ingest")) base

@@ -39,12 +39,13 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         requestRuntimePermissions()
         requestBatteryExemption()
+        SmsSyncWorker.schedule(this)
         setContentView(buildUi())
         loadSettings()
     }
 
     private fun requestRuntimePermissions() {
-        val needed = mutableListOf(Manifest.permission.RECEIVE_SMS)
+        val needed = mutableListOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -147,6 +148,20 @@ class MainActivity : Activity() {
             setOnClickListener { testConnection() }
         })
 
+        root.addView(Button(this).apply {
+            text = "بروزرسانی موجودی با آخرین پیامک بانکی"
+            setBackgroundColor(Color.parseColor("#F59E0B"))
+            setTextColor(Color.parseColor("#451A03"))
+            setOnClickListener { syncBalance() }
+        })
+
+        root.addView(Button(this).apply {
+            text = "چک کردن پیامک‌های جاافتاده"
+            setBackgroundColor(Color.parseColor("#A855F7"))
+            setTextColor(Color.WHITE)
+            setOnClickListener { syncMissedNow() }
+        })
+
         statusText = TextView(this).apply {
             setTextColor(Color.parseColor("#D4D4D8"))
             textSize = 14f
@@ -181,6 +196,28 @@ class MainActivity : Activity() {
      * POST {text, sender, receivedAt} با هدر x-api-key.
      * پاسخ 202 یعنی سرور و کلید درست‌اند (پیامک تست در «نیازمند بررسی» می‌نشیند و قابل حذف است).
      */
+    private fun syncBalance() {
+        saveSettings()
+        statusText.text = "در حال بروزرسانی موجودی…"
+        thread {
+            val message = try { SmsSync.syncLatestBalance(this) }
+            catch (e: Exception) { "نشد ❌\n${e.message}" }
+            runOnUiThread { statusText.text = message }
+        }
+    }
+
+    private fun syncMissedNow() {
+        saveSettings()
+        statusText.text = "در حال چک کردن پیامک‌های جاافتاده…"
+        thread {
+            val message = try {
+                val n = SmsSync.syncMissed(this)
+                if (n > 0) "$n پیامک جاافتاده ارسال شد ✅" else "پیامک جاافتاده‌ای نبود ✓"
+            } catch (e: Exception) { "نشد ❌\n${e.message}" }
+            runOnUiThread { statusText.text = message }
+        }
+    }
+
     private fun testConnection() {
         saveSettings()
         statusText.text = "در حال تست اتصال…"

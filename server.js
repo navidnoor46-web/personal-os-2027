@@ -623,7 +623,7 @@ function calcNetWorth() {
   return { cash: Math.round(cash), assets: Math.round(assetsVal), total: Math.round(cash + assetsVal) };
 }
 
-function processIncomingSms(text, sender, receivedAt, agentName = 'SMS-Bridge') {
+function processIncomingSms(text, sender, receivedAt, agentName = 'SMS-Bridge', balanceOnly = false) {
   const parsed = parseBankSms(text, sender);
   const rawEntry = {
     id: uid('sms'),
@@ -637,7 +637,7 @@ function processIncomingSms(text, sender, receivedAt, agentName = 'SMS-Bridge') 
   };
 
   let createdTx = null;
-  if (parsed.parsed) {
+  if (parsed.parsed || (balanceOnly && parsed.balance !== null && parsed.balance !== undefined)) {
     // Match account by last4 or sender or bank name
     let acc = null;
     if (parsed.last4) {
@@ -661,6 +661,10 @@ function processIncomingSms(text, sender, receivedAt, agentName = 'SMS-Bridge') 
       }
       acc.updatedAt = new Date().toISOString();
 
+      if (balanceOnly) {
+        rawEntry.status = 'BALANCE_SYNC';
+        logAgentActivity(agentName, 'sms.balance_sync', `موجودی ${acc.name} بروز شد`);
+      } else {
       createdTx = {
         id: uid('tx'),
         type: parsed.type,
@@ -675,8 +679,8 @@ function processIncomingSms(text, sender, receivedAt, agentName = 'SMS-Bridge') 
         source: 'SMS'
       };
       store.finance.transactions.unshift(createdTx);
-      logAgentActivity(agentName, 'sms.parsed', `${parsed.type === 'INCOME' ? '+' : '-'}${parsed.amount.toLocaleString('en-US')} تومان (${acc.name})`);
-      fireWebhooks('sms.parsed', { sms: rawEntry, transaction: createdTx });
+      }
+      if (createdTx) { logAgentActivity(agentName, 'sms.parsed', `${parsed.type === 'INCOME' ? '+' : '-'}${parsed.amount.toLocaleString('en-US')} تومان (${acc.name})`); fireWebhooks('sms.parsed', { sms: rawEntry, transaction: createdTx }); }
     } else {
       rawEntry.status = 'NEEDS_REVIEW';
       rawEntry.parsed.reason = 'حساب بانکی منطبق پیدا نشد؛ از بخش پیامک‌های نیازمند بررسی به حساب وصل کنید.';
@@ -898,10 +902,10 @@ async function handleRequest(req, res) {
       const auth = getAgentByKey(req, 'finance:write');
       if (auth.error) return sendJson(res, auth.error, { error: auth.message });
       const body = await readBody(req);
-      const { text, sender, receivedAt } = body;
+      const { text, sender, receivedAt, balanceOnly } = body;
       if (!text) return sendJson(res, 400, { error: 'فیلد text الزامی است.' });
-      const result = processIncomingSms(text, sender, receivedAt, auth.key.name);
-      const status = result.rawEntry && result.rawEntry.status === 'PARSED' ? 201 : 202;
+      const result = processIncomingSms(text, sender, receivedAt, auth.key.name, balanceOnly === true);
+      const status = result.rawEntry && ['PARSED','BALANCE_SYNC'].includes(result.rawEntry.status) ? 201 : 202;
       return sendJson(res, status, { ok: true, ...result });
     }
 

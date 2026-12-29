@@ -40,7 +40,9 @@ class SmsReceiver : BroadcastReceiver() {
                 val code = SmsUploadWorker.postSms(
                     Prefs.ingestUrl(appContext), Prefs.getApiKey(appContext), text, sender, receivedAt
                 )
-                if (code !in 200..299) SmsUploadWorker.enqueue(appContext, text, sender, receivedAt)
+                if (code in 200..299) {
+                    Prefs.markSent(appContext, Prefs.smsHash(sender, text, messages.first().timestampMillis))
+                } else SmsUploadWorker.enqueue(appContext, text, sender, receivedAt)
             } catch (e: Exception) {
                 SmsUploadWorker.enqueue(appContext, text, sender, receivedAt)
             } finally {

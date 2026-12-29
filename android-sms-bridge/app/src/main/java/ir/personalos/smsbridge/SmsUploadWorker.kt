@@ -81,11 +81,13 @@ class SmsUploadWorker(context: Context, params: WorkerParameters) : Worker(conte
             text: String,
             sender: String?,
             receivedAtIso: String?,
+            balanceOnly: Boolean = false,
         ): Int {
             val body = JSONObject().apply {
                 put("text", text)
                 if (!sender.isNullOrBlank()) put("sender", sender)
                 if (!receivedAtIso.isNullOrBlank()) put("receivedAt", receivedAtIso)
+                if (balanceOnly) put("balanceOnly", true)
             }
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
