@@ -32,6 +32,20 @@ class SmsReceiver : BroadcastReceiver() {
         }
 
         val receivedAt = Instant.ofEpochMilli(messages.first().timestampMillis).toString()
-        SmsUploadWorker.enqueue(context, text, sender, receivedAt)
+        // ارسال فوری همون لحظه دریافت پیامک؛ اگه نشد، WorkManager بعداً تلاش می‌کنه
+        val pending = goAsync()
+        val appContext = context.applicationContext
+        Thread {
+            try {
+                val code = SmsUploadWorker.postSms(
+                    Prefs.ingestUrl(appContext), Prefs.getApiKey(appContext), text, sender, receivedAt
+                )
+                if (code !in 200..299) SmsUploadWorker.enqueue(appContext, text, sender, receivedAt)
+            } catch (e: Exception) {
+                SmsUploadWorker.enqueue(appContext, text, sender, receivedAt)
+            } finally {
+                pending.finish()
+            }
+        }.start()
     }
 }
