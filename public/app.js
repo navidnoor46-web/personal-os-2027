@@ -99,6 +99,27 @@ function projectFundedToman(projectId) {
     .reduce((sum, a) => sum + Number(a.quantity || 0) * Number(prices[a.type] || 1), 0);
 }
 
+function userName(id) {
+  const u = (state.data?.users || []).find(x => x.id === id);
+  if (u) return u.name === 'همسر' ? 'مهدیه' : u.name;
+  return id === 'u_partner' ? 'مهدیه' : 'نوید';
+}
+function assigneeBadge(t) {
+  const id = t.assignee || t.ownerId || 'u_owner';
+  const cls = id === 'u_partner' ? 'badge-gold' : 'badge-accent';
+  return `<span class="badge ${cls}">${esc(userName(id))}</span>`;
+}
+function addDaysIso(iso, n) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+function weekStartIso(iso) {
+  const d = new Date(iso + 'T00:00:00Z');
+  const offset = (d.getUTCDay() + 1) % 7; // شنبه = شروع هفته
+  return addDaysIso(iso, -offset);
+}
+
 // ---------------- Global State ----------------
 const state = {
   data: null,
@@ -477,6 +498,7 @@ function renderHome() {
           </div>
         </div>
       </div>
+      ${habitsCard}
     </div>
   `;
 }
@@ -562,6 +584,33 @@ function renderPlanner() {
   const filtered = tasks.filter(t => t.scope === state.plannerTab);
   const waiting = tasks.filter(t => !t.done && t.waitingFor);
 
+  const wStart = weekStartIso(today);
+  const wEnd = addDaysIso(wStart, 6);
+  const tj = isoToJalali(today);
+  const open = tasks.filter(t => !t.done);
+  const boxToday = open.filter(t => t.dueDate === today || t.scope === 'DAILY');
+  const boxWeek = open.filter(t => t.scope === 'WEEKLY' || (t.dueDate && t.dueDate >= wStart && t.dueDate <= wEnd));
+  const boxMonth = open.filter(t => {
+    if (t.scope === 'MONTHLY') return true;
+    if (!t.dueDate) return false;
+    const dj = isoToJalali(t.dueDate);
+    return dj.jy === tj.jy && dj.jm === tj.jm;
+  });
+  const taskBox = (title, list) => `
+    <div class="card stack-sm">
+      <h3 class="card-title">${title} (${fa(list.length)})</h3>
+      ${list.length ? list.map(t => `
+        <div class="list-item">
+          <div class="row" style="flex:1">
+            <button class="check-box" data-toggle-task="${esc(t.id)}:1"></button>
+            <div>
+              <div class="item-title">${esc(t.title)}</div>
+              <div class="small muted">${assigneeBadge(t)} ${t.priority === 'MUST_DO' ? '<span class="badge badge-danger">اجباری</span>' : ''}</div>
+            </div>
+          </div>
+        </div>`).join('') : '<div class="muted small">کاری نیست 🎉</div>'}
+    </div>`;
+
   // Build Jalali month calendar
   const daysInMonth = jalaliMonthLen(state.calJy, state.calJm);
   const firstIso = jalaliToIso(state.calJy, state.calJm, 1);
@@ -592,6 +641,12 @@ function renderPlanner() {
         <button class="btn btn-primary" data-action="modal-add-task">+ کار جدید</button>
       </div>
 
+      <div class="grid grid-3">
+        ${taskBox('📌 کارهای امروز', boxToday)}
+        ${taskBox('🗓️ کارهای این هفته', boxWeek)}
+        ${taskBox('📅 کارهای این ماه', boxMonth)}
+      </div>
+
       <div class="grid grid-2">
         <div class="card stack-md">
           <div class="row-between">
@@ -619,7 +674,7 @@ function renderPlanner() {
                   <button class="check-box ${t.done ? 'checked' : ''}" data-toggle-task="${esc(t.id)}:${t.done ? 0 : 1}">${t.done ? '✓' : ''}</button>
                   <div>
                     <div class="item-title">${esc(t.title)}</div>
-                    <div class="small muted">${t.priority === 'MUST_DO' ? '<span class="badge badge-danger">اجباری</span>' : ''} ${t.dueDate ? fa(isoToJalali(t.dueDate).jd) + ' ' + J_MONTHS[isoToJalali(t.dueDate).jm - 1] : ''}</div>
+                    <div class="small muted">${assigneeBadge(t)} ${t.priority === 'MUST_DO' ? '<span class="badge badge-danger">اجباری</span>' : ''} ${t.dueDate ? fa(isoToJalali(t.dueDate).jd) + ' ' + J_MONTHS[isoToJalali(t.dueDate).jm - 1] : ''}</div>
                   </div>
                 </div>
                 <button class="icon-btn" data-del-task="${esc(t.id)}">✕</button>
@@ -671,6 +726,7 @@ function renderFinance() {
               </div>
               <div class="row">
                 <strong class="num">${toman(a.balance)}</strong>
+                <button class="btn btn-soft btn-sm" data-edit-account="${esc(a.id)}">✏️ ویرایش</button>
                 <button class="icon-btn" data-del-account="${esc(a.id)}">✕</button>
               </div>
             </div>
@@ -906,6 +962,49 @@ function renderFinance() {
 
 function renderFitness() {
   const { fitness, user, today } = state.data;
+  const customHabits = fitness.customHabits || [];
+  const habitChecks = fitness.habitChecks || [];
+  const wStart = weekStartIso(today);
+  const weekDates = Array.from({ length: 7 }, (_, i) => addDaysIso(wStart, i));
+  const dayNames = ['شنبه','یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه'];
+  const isChecked = (habitId, date) => habitChecks.some(c => c.habitId === habitId && c.date === date && c.done);
+  const todayDone = customHabits.filter(h => isChecked(h.id, today)).length;
+  const todayPct = customHabits.length ? Math.round((todayDone / customHabits.length) * 100) : 0;
+  const elapsedDates = weekDates.filter(d => d <= today);
+  const weekTotal = customHabits.length * elapsedDates.length;
+  const weekDone = customHabits.reduce((sum, h) => sum + elapsedDates.filter(d => isChecked(h.id, d)).length, 0);
+  const weekPct = weekTotal ? Math.round((weekDone / weekTotal) * 100) : 0;
+  const habitsCard = `
+    <div class="card stack-md">
+      <div class="row-between">
+        <h3 class="card-title">🌱 عادت‌های من</h3>
+        <span class="badge badge-accent">امروز ${fa(todayDone)} از ${fa(customHabits.length)} عادت = ${fa(todayPct)}٪</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" style="width:${todayPct}%"></div></div>
+      <div class="small muted">درصد انجام این هفته تا امروز: ${fa(weekPct)}٪ (${fa(weekDone)} از ${fa(weekTotal)})</div>
+      <form id="newHabitForm" class="row">
+        <input type="text" name="icon" placeholder="🌱" maxlength="4" style="width:64px;text-align:center" />
+        <input type="text" name="title" placeholder="عادت جدید (مثلاً مطالعه، ورزش، نماز...)" required style="flex:1" />
+        <button type="submit" class="btn btn-primary btn-sm">+ افزودن عادت</button>
+      </form>
+      ${customHabits.length ? `
+      <div style="overflow-x:auto">
+        <table class="habit-table">
+          <thead><tr><th>عادت</th>${weekDates.map((d, i) => `<th class="${d === today ? 'today-col' : ''}">${dayNames[i]}<br><span class="small muted">${fa(isoToJalali(d).jd)}</span></th>`).join('')}<th></th></tr></thead>
+          <tbody>
+          ${customHabits.map(h => `<tr>
+            <td class="strong">${esc(h.icon || '🌱')} ${esc(h.title)}</td>
+            ${weekDates.map(d => {
+              const done = isChecked(h.id, d);
+              const future = d > today;
+              return `<td><button class="habit-cell ${done ? 'done' : ''}" ${future ? 'disabled' : `data-habit-check="${esc(h.id)}:${d}:${done ? 0 : 1}"`}>${done ? '✓' : ''}</button></td>`;
+            }).join('')}
+            <td><button class="icon-btn" data-del-habit="${esc(h.id)}">✕</button></td>
+          </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>` : '<div class="muted small">هنوز عادتی نساختی؛ اولین عادتت رو بالا اضافه کن 🌱</div>'}
+    </div>`;
   const weights = fitness.weights || [];
   const latestW = weights.length ? weights[weights.length - 1].weight : 0;
   const goalW = user.weightGoal || 75;
@@ -1190,6 +1289,35 @@ document.addEventListener('click', async (e) => {
     return loadBootstrap();
   }
 
+  const habitCheck = e.target.closest('[data-habit-check]');
+  if (habitCheck) {
+    const [hid, date, done] = habitCheck.dataset.habitCheck.split(':');
+    await api(`/api/fitness/habits/${hid}/check`, { method: 'POST', body: JSON.stringify({ date, done: done === '1' }) });
+    return loadBootstrap();
+  }
+  const habitDel = e.target.closest('[data-del-habit]');
+  if (habitDel && confirm('این عادت و تیک‌هایش حذف شود؟')) {
+    await api(`/api/fitness/habits/${habitDel.dataset.delHabit}`, { method: 'DELETE' });
+    return loadBootstrap();
+  }
+  const accEdit = e.target.closest('[data-edit-account]');
+  if (accEdit) {
+    const a = (state.data.finance.accounts || []).find(x => x.id === accEdit.dataset.editAccount);
+    if (!a) return;
+    openModal('ویرایش حساب بانکی', `
+      <form id="editAccountForm" data-account-id="${esc(a.id)}" class="stack-sm">
+        <label class="field"><span>نام حساب / بانک</span><input name="name" value="${esc(a.name)}" required /></label>
+        <div class="row">
+          <label class="field" style="flex:1"><span>۴ رقم آخر کارت/حساب</span><input name="last4" maxlength="4" value="${esc(a.last4 || '')}" /></label>
+          <label class="field" style="flex:1"><span>سرشماره پیامک</span><input name="sender" value="${esc(a.sender || '')}" /></label>
+        </div>
+        <label class="field"><span>موجودی (تومان)</span><input type="number" name="balance" value="${Number(a.balance || 0)}" /></label>
+        <button type="submit" class="btn btn-primary">ذخیره تغییرات</button>
+      </form>
+    `);
+    return;
+  }
+
   // Agents
   const kTog = e.target.closest('[data-toggle-key]');
   if (kTog) {
@@ -1233,6 +1361,7 @@ document.addEventListener('click', async (e) => {
     `);
   } else if (act === 'modal-add-task') {
     const projs = state.data.projects || [];
+    const users = state.data.users || [{ id: 'u_owner', name: 'نوید' }, { id: 'u_partner', name: 'مهدیه' }];
     openModal('کار جدید', `
       <form id="newTaskForm" class="stack-sm">
         <label class="field"><span>عنوان کار</span><input name="title" required /></label>
@@ -1244,6 +1373,7 @@ document.addEventListener('click', async (e) => {
           <label class="field" style="flex:1"><span>پروژه</span><select name="projectId"><option value="">بدون پروژه</option>${projs.map(p => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('')}</select></label>
           <label class="field" style="flex:1"><span>دسترسی</span><select name="visibility"><option value="SHARED">مشترک</option><option value="PRIVATE">خصوصی</option></select></label>
         </div>
+        <label class="field"><span>برای چه کسی؟</span><select name="assignee">${users.map(u => `<option value="${esc(u.id)}" ${u.id === state.data.user.id ? 'selected' : ''}>${esc(u.name === 'همسر' ? 'مهدیه' : u.name)}</option>`).join('')}</select></label>
         <label class="field"><span>منتظر پیگیری از (اختیاری)</span><input name="waitingFor" placeholder="مثلاً: تامین‌کننده یا پیمانکار" /></label>
         <button type="submit" class="btn btn-primary">افزودن کار</button>
       </form>
@@ -1414,6 +1544,14 @@ document.addEventListener('submit', async (e) => {
     if (f.id === 'newAccountForm') {
       await api('/api/finance/accounts', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd)) });
       closeModal(); toast('حساب ثبت شد ✓'); return loadBootstrap();
+    }
+    if (f.id === 'editAccountForm') {
+      await api(`/api/finance/accounts/${f.dataset.accountId}`, { method: 'PATCH', body: JSON.stringify(Object.fromEntries(fd)) });
+      closeModal(); toast('حساب ویرایش شد ✓'); return loadBootstrap();
+    }
+    if (f.id === 'newHabitForm') {
+      await api('/api/fitness/habits', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd)) });
+      toast('عادت اضافه شد 🌱'); return loadBootstrap();
     }
     if (f.id === 'transferForm') {
       await api('/api/finance/transfer', { method: 'POST', body: JSON.stringify(Object.fromEntries(fd)) });

@@ -296,7 +296,9 @@ function createInitialStore() {
       ],
       habits: [
         { id: uid('hb'), userId: 'u_owner', date: today, workout: true, nutrition: 'GREEN', water: 6 }
-      ]
+      ],
+      customHabits: [],
+      habitChecks: []
     },
     agents: {
       apiKeys,
@@ -312,6 +314,9 @@ function loadStore() {
     try {
       store = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
       // Ensure new fields exist on upgrade
+      if (!store.fitness) store.fitness = { weights: [], habits: [] };
+      if (!Array.isArray(store.fitness.customHabits)) store.fitness.customHabits = [];
+      if (!Array.isArray(store.fitness.habitChecks)) store.fitness.habitChecks = [];
       if (!store.finance.prices.sources) store.finance.prices.sources = {};
       if (store.finance.prices.autoSync === undefined) store.finance.prices.autoSync = true;
       for (const u of store.users) {
@@ -804,6 +809,8 @@ function buildUserBootstrap(user) {
   const tasks = store.tasks.filter(t => visibleForUser(t, user));
   const weights = store.fitness.weights.filter(w => w.userId === user.id).slice(-30);
   const habits = store.fitness.habits.filter(h => h.userId === user.id).slice(-35);
+  const customHabits = (store.fitness.customHabits || []).filter(h => h.userId === user.id);
+  const habitChecks = (store.fitness.habitChecks || []).filter(c => c.userId === user.id).slice(-200);
   return {
     today,
     todayJalali: formatJalaliFull(today),
@@ -816,12 +823,13 @@ function buildUserBootstrap(user) {
       city: user.city || PRESET_CITIES[0],
       weightGoal: user.weightGoal || 75
     },
+    users: store.users.map(u => ({ id: u.id, name: u.name })),
     presetCities: PRESET_CITIES,
     projects,
     tasks,
     finance: store.finance,
     netWorth: calcNetWorth(),
-    fitness: { weights, habits },
+    fitness: { weights, habits, customHabits, habitChecks },
     agents: {
       apiKeys: store.agents.apiKeys.map(({ hash, ...safe }) => safe),
       webhooks: store.agents.webhooks,
@@ -1167,6 +1175,7 @@ async function handleRequest(req, res) {
         projectId: b.projectId || null,
         visibility: b.visibility === 'PRIVATE' ? 'PRIVATE' : 'SHARED',
         ownerId: user.id,
+        assignee: store.users.some(u => u.id === b.assignee) ? b.assignee : user.id,
         done: false,
         waitingFor: String(b.waitingFor || '').trim(),
         lastFollowUp: b.waitingFor ? formatIsoDateInTehran() : null,
@@ -1187,6 +1196,7 @@ async function handleRequest(req, res) {
         for (const k of ['title', 'scope', 'priority', 'dueDate', 'projectId', 'visibility', 'waitingFor', 'lastFollowUp']) {
           if (b[k] !== undefined) t[k] = b[k];
         }
+        if (b.assignee !== undefined && store.users.some(u => u.id === b.assignee)) t.assignee = b.assignee;
         if (b.done !== undefined) t.done = Boolean(b.done);
         if (b.followUpToday) t.lastFollowUp = formatIsoDateInTehran();
         saveStore();
@@ -1499,6 +1509,49 @@ async function handleRequest(req, res) {
       if (b.water !== undefined) h.water = Math.max(0, Math.min(20, Number(b.water)));
       saveStore();
       return sendJson(res, 200, { ok: true, habit: h });
+    }
+
+    if (method === 'POST' && pathname === '/api/fitness/habits') {
+      const b = await readBody(req);
+      if (!b.title || !String(b.title).trim()) return sendJson(res, 400, { error: 'عنوان عادت الزامی است.' });
+      const habit = {
+        id: uid('ch'),
+        userId: user.id,
+        title: String(b.title).trim(),
+        icon: String(b.icon || '🌱').trim() || '🌱',
+        createdAt: new Date().toISOString()
+      };
+      store.fitness.customHabits.push(habit);
+      saveStore();
+      return sendJson(res, 201, { ok: true, habit });
+    }
+
+    const habitCheckMatch = pathname.match(/^\/api\/fitness\/habits\/([^/]+)\/check$/);
+    if (method === 'POST' && habitCheckMatch) {
+      const habit = store.fitness.customHabits.find(h => h.id === habitCheckMatch[1] && h.userId === user.id);
+      if (!habit) return sendJson(res, 404, { error: 'عادت پیدا نشد.' });
+      const b = await readBody(req);
+      const date = b.date || formatIsoDateInTehran();
+      const done = b.done !== false;
+      let check = store.fitness.habitChecks.find(c => c.userId === user.id && c.habitId === habit.id && c.date === date);
+      if (!check) {
+        check = { id: uid('hc'), userId: user.id, habitId: habit.id, date, done };
+        store.fitness.habitChecks.push(check);
+      } else {
+        check.done = done;
+      }
+      saveStore();
+      return sendJson(res, 200, { ok: true, check });
+    }
+
+    const habitMatch = pathname.match(/^\/api\/fitness\/habits\/([^/]+)$/);
+    if (method === 'DELETE' && habitMatch) {
+      const idx = store.fitness.customHabits.findIndex(h => h.id === habitMatch[1] && h.userId === user.id);
+      if (idx === -1) return sendJson(res, 404, { error: 'عادت پیدا نشد.' });
+      store.fitness.customHabits.splice(idx, 1);
+      store.fitness.habitChecks = store.fitness.habitChecks.filter(c => c.habitId !== habitMatch[1]);
+      saveStore();
+      return sendJson(res, 200, { ok: true });
     }
 
     // ---- Agents & Webhooks UI Management ----

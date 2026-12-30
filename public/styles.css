@@ -618,3 +618,16 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
   .bnav-item small { font-size: 10.5px; }
   .bnav-item.active { color: var(--accent); font-weight: 700; }
 }
+
+/* Habit tracker table */
+.habit-table { width: 100%; border-collapse: collapse; min-width: 560px; }
+.habit-table th, .habit-table td { padding: 8px 6px; text-align: center; border-bottom: 1px solid var(--border); }
+.habit-table th:first-child, .habit-table td:first-child { text-align: right; }
+.habit-table th.today-col { color: var(--accent); }
+.habit-cell {
+  width: 34px; height: 34px; border-radius: 10px; cursor: pointer;
+  border: 1.5px solid var(--border); background: var(--surface-soft);
+  color: #fff; font-size: 16px; font-weight: 800; font-family: inherit;
+}
+.habit-cell.done { background: var(--ok); border-color: var(--ok); }
+.habit-cell:disabled { opacity: .35; cursor: default; }
