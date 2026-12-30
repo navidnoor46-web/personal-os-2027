@@ -109,6 +109,18 @@ function assigneeBadge(t) {
   const cls = id === 'u_partner' ? 'badge-gold' : 'badge-accent';
   return `<span class="badge ${cls}">${esc(userName(id))}</span>`;
 }
+function habitOwnerBadge(h) {
+  const id = h.ownerId || h.userId || 'u_owner';
+  const cls = id === 'u_partner' ? 'badge-gold' : 'badge-accent';
+  return `<span class="badge ${cls}">${esc(userName(id))}</span>`;
+}
+function ownerSelectHtml() {
+  const cur = state.data?.user?.id || 'u_owner';
+  return `<select name="ownerId" title="برای چه کسی؟" style="width:auto">
+    <option value="u_owner" ${cur === 'u_owner' ? 'selected' : ''}>برای نوید</option>
+    <option value="u_partner" ${cur === 'u_partner' ? 'selected' : ''}>برای مهدیه</option>
+  </select>`;
+}
 function addDaysIso(iso, n) {
   const d = new Date(iso + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);
@@ -499,7 +511,6 @@ function renderHome() {
           </div>
         </div>
       </div>
-      ${habitsCard}
     </div>
   `;
 }
@@ -964,7 +975,7 @@ function renderFinance() {
 
 function renderFitness() {
   const { fitness, user, today } = state.data;
-  const customHabits = fitness.customHabits || [];
+  const customHabits = [...(fitness.customHabits || [])].sort((a, b) => String(a.ownerId || a.userId).localeCompare(String(b.ownerId || b.userId)));
   const habitChecks = fitness.habitChecks || [];
   const wStart = weekStartIso(today);
   const weekDates = Array.from({ length: 7 }, (_, i) => addDaysIso(wStart, i));
@@ -987,6 +998,7 @@ function renderFitness() {
       <form id="newHabitForm" class="row">
         <input type="text" name="icon" placeholder="🌱" maxlength="4" style="width:64px;text-align:center" />
         <input type="text" name="title" placeholder="عادت جدید (مثلاً مطالعه، ورزش، نماز...)" required style="flex:1" />
+        ${ownerSelectHtml()}
         <button type="submit" class="btn btn-primary btn-sm">+ افزودن عادت</button>
       </form>
       ${customHabits.length ? `
@@ -995,7 +1007,7 @@ function renderFitness() {
           <thead><tr><th>عادت</th>${weekDates.map((d, i) => `<th class="${d === today ? 'today-col' : ''}">${dayNames[i]}<br><span class="small muted">${fa(isoToJalali(d).jd)}</span></th>`).join('')}<th></th></tr></thead>
           <tbody>
           ${customHabits.map(h => `<tr>
-            <td class="strong">${esc(h.icon || '🌱')} ${esc(h.title)}</td>
+            <td class="strong">${esc(h.icon || '🌱')} ${esc(h.title)} ${habitOwnerBadge(h)}</td>
             ${weekDates.map(d => {
               const done = isChecked(h.id, d);
               const future = d > today;
@@ -1070,6 +1082,7 @@ function renderFitness() {
           </div>
         </div>
       </div>
+      ${habitsCard}
     </div>
   `;
 }
@@ -1078,7 +1091,7 @@ function renderFitness() {
 const HABIT_COLORS = ['#22c55e','#0ea5e9','#a855f7','#f59e0b','#ef4444','#ec4899','#14b8a6'];
 function renderHabits() {
   const { fitness, today } = state.data;
-  const habits = fitness.customHabits || [];
+  const habits = [...(fitness.customHabits || [])].sort((a, b) => String(a.ownerId || a.userId).localeCompare(String(b.ownerId || b.userId)));
   const checks = fitness.habitChecks || [];
   const doneSet = new Set(checks.filter(c => c.done).map(c => c.habitId + '|' + c.date));
   const isDone = (id, d) => doneSet.has(id + '|' + d);
@@ -1120,6 +1133,14 @@ function renderHabits() {
         <div>
           <h2 style="margin:0">🌱 هبیت‌ترکر عادت‌ها</h2>
           <div class="muted">امروز ${fa(todayDone)} از ${fa(habits.length)} عادت انجام شده${todayPct === 100 && habits.length ? ' — آفرین، همه رو زدی! 🎉' : ''}</div>
+          <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">
+            ${['u_owner','u_partner'].map(oid => {
+              const mine = habits.filter(h => (h.ownerId || h.userId) === oid);
+              const done = mine.filter(h => isDone(h.id, today)).length;
+              const pct = mine.length ? Math.round((done / mine.length) * 100) : 0;
+              return `<span class="badge ${oid === 'u_partner' ? 'badge-gold' : 'badge-accent'}">${esc(userName(oid))}: ${fa(done)} از ${fa(mine.length)} = ${fa(pct)}٪</span>`;
+            }).join('')}
+          </div>
           <div class="habit-week-bars">
             ${weekDates.map((d, i) => {
               const pct = habits.length && d <= today ? Math.round((habits.filter(h => isDone(h.id, d)).length / habits.length) * 100) : 0;
@@ -1134,6 +1155,7 @@ function renderHabits() {
         <form id="newHabitForm" class="row" style="flex-wrap:wrap">
           <input type="text" name="icon" placeholder="🌱" maxlength="4" style="width:64px;text-align:center" />
           <input type="text" name="title" placeholder="مثلاً مطالعه، ورزش، نماز، آب کافی..." required style="flex:1;min-width:160px" />
+          ${ownerSelectHtml()}
           <div class="row" style="gap:6px">
             ${HABIT_COLORS.map((c, i) => `<label class="habit-color-dot" style="background:${c}"><input type="radio" name="color" value="${c}" ${i === 0 ? 'checked' : ''} /></label>`).join('')}
           </div>
@@ -1150,7 +1172,7 @@ function renderHabits() {
           const doneToday = isDone(h.id, today);
           return `<div class="card stack-sm habit-card" style="border-top:4px solid ${color}">
             <div class="row-between">
-              <div class="strong" style="font-size:17px">${esc(h.icon || '🌱')} ${esc(h.title)}</div>
+              <div class="strong" style="font-size:17px">${esc(h.icon || '🌱')} ${esc(h.title)} ${habitOwnerBadge(h)}</div>
               <button class="icon-btn" data-del-habit="${esc(h.id)}" title="حذف عادت">✕</button>
             </div>
             <div class="row" style="flex-wrap:wrap;gap:8px">
@@ -1175,7 +1197,7 @@ function renderHabits() {
             <thead><tr><th>عادت</th>${monthDates.map((d, i) => `<th class="${d === today ? 'today-col' : ''}">${fa(i + 1)}</th>`).join('')}</tr></thead>
             <tbody>
             ${habits.map(h => `<tr>
-              <td class="strong" style="white-space:nowrap">${esc(h.icon || '🌱')} ${esc(h.title)}</td>
+              <td class="strong" style="white-space:nowrap">${esc(h.icon || '🌱')} ${esc(h.title)} ${habitOwnerBadge(h)}</td>
               ${monthDates.map(d => {
                 const done = isDone(h.id, d);
                 const future = d > today;

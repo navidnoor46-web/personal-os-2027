@@ -809,8 +809,8 @@ function buildUserBootstrap(user) {
   const tasks = store.tasks.filter(t => visibleForUser(t, user));
   const weights = store.fitness.weights.filter(w => w.userId === user.id).slice(-30);
   const habits = store.fitness.habits.filter(h => h.userId === user.id).slice(-35);
-  const customHabits = (store.fitness.customHabits || []).filter(h => h.userId === user.id);
-  const habitChecks = (store.fitness.habitChecks || []).filter(c => c.userId === user.id).slice(-200);
+  const customHabits = (store.fitness.customHabits || []).map(h => ({ ...h, ownerId: h.ownerId || h.userId }));
+  const habitChecks = (store.fitness.habitChecks || []).slice(-400);
   return {
     today,
     todayJalali: formatJalaliFull(today),
@@ -1517,6 +1517,7 @@ async function handleRequest(req, res) {
       const habit = {
         id: uid('ch'),
         userId: user.id,
+        ownerId: ['u_owner', 'u_partner'].includes(b.ownerId) ? b.ownerId : user.id,
         title: String(b.title).trim(),
         icon: String(b.icon || '🌱').trim() || '🌱',
         color: ['#22c55e','#0ea5e9','#a855f7','#f59e0b','#ef4444','#ec4899','#14b8a6'].includes(b.color) ? b.color : '#22c55e',
@@ -1529,14 +1530,14 @@ async function handleRequest(req, res) {
 
     const habitCheckMatch = pathname.match(/^\/api\/fitness\/habits\/([^/]+)\/check$/);
     if (method === 'POST' && habitCheckMatch) {
-      const habit = store.fitness.customHabits.find(h => h.id === habitCheckMatch[1] && h.userId === user.id);
+      const habit = store.fitness.customHabits.find(h => h.id === habitCheckMatch[1]);
       if (!habit) return sendJson(res, 404, { error: 'عادت پیدا نشد.' });
       const b = await readBody(req);
       const date = b.date || formatIsoDateInTehran();
       const done = b.done !== false;
-      let check = store.fitness.habitChecks.find(c => c.userId === user.id && c.habitId === habit.id && c.date === date);
+      let check = store.fitness.habitChecks.find(c => c.habitId === habit.id && c.date === date);
       if (!check) {
-        check = { id: uid('hc'), userId: user.id, habitId: habit.id, date, done };
+        check = { id: uid('hc'), userId: habit.ownerId || habit.userId, habitId: habit.id, date, done };
         store.fitness.habitChecks.push(check);
       } else {
         check.done = done;
@@ -1547,7 +1548,7 @@ async function handleRequest(req, res) {
 
     const habitMatch = pathname.match(/^\/api\/fitness\/habits\/([^/]+)$/);
     if (method === 'DELETE' && habitMatch) {
-      const idx = store.fitness.customHabits.findIndex(h => h.id === habitMatch[1] && h.userId === user.id);
+      const idx = store.fitness.customHabits.findIndex(h => h.id === habitMatch[1]);
       if (idx === -1) return sendJson(res, 404, { error: 'عادت پیدا نشد.' });
       store.fitness.customHabits.splice(idx, 1);
       store.fitness.habitChecks = store.fitness.habitChecks.filter(c => c.habitId !== habitMatch[1]);
