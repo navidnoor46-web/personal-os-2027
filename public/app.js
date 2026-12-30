@@ -139,6 +139,7 @@ const state = {
   view: 'home',
   plannerTab: 'DAILY',
   financeTab: 'accounts',
+  analysisRange: 'month',
   selectedDate: null,
   calJy: 1405,
   calJm: 10,
@@ -949,6 +950,8 @@ function renderFinance() {
         </div>
       </div>
     `;
+  } else if (state.financeTab === 'analysis') {
+    tabContent = renderAnalysis();
   }
 
   return `
@@ -964,7 +967,8 @@ function renderFinance() {
           ['accounts','حساب‌ها و کارت‌ها'],
           ['transactions', `تراکنش‌ها و پیامک ${needsReview.length ? `(${fa(needsReview.length)})` : ''}`],
           ['installments','وام و اقساط'],
-          ['assets','فلزات و دارایی ضدتورم']
+          ['assets','فلزات و دارایی ضدتورم'],
+          ['analysis','📊 تحلیل خرج‌ها']
         ].map(([k,l]) => `<button class="tab-btn ${state.financeTab === k ? 'active' : ''}" data-finance-tab="${k}">${l}</button>`).join('')}
       </div>
 
@@ -972,6 +976,142 @@ function renderFinance() {
     </div>
   `;
 }
+
+function renderAnalysis() {
+  const { finance, projects, today } = state.data;
+  const txs = finance.transactions || [];
+  const tj = isoToJalali(today);
+  const range = state.analysisRange || 'month';
+  const monthKey = (jy, jm) => jy * 12 + (jm - 1);
+  const curKey = monthKey(tj.jy, tj.jm);
+  const inRange = (tx) => {
+    if (!tx.date) return range === 'all';
+    const j = isoToJalali(tx.date);
+    const k = monthKey(j.jy, j.jm);
+    if (range === 'month') return k === curKey;
+    if (range === 'prev') return k === curKey - 1;
+    if (range === '3m') return k > curKey - 3 && k <= curKey;
+    return true;
+  };
+  const list = txs.filter(inRange);
+  const income = list.filter(t => t.type === 'INCOME').reduce((s, t) => s + Number(t.amount || 0), 0);
+  const expenseTxs = list.filter(t => t.type === 'EXPENSE');
+  const expense = expenseTxs.reduce((s, t) => s + Number(t.amount || 0), 0);
+  const days = range === 'month' ? Math.max(1, tj.jd)
+    : range === 'prev' ? jalaliMonthLen(tj.jm === 1 ? tj.jy - 1 : tj.jy, tj.jm === 1 ? 12 : tj.jm - 1)
+    : range === '3m' ? 90 : Math.max(1, Math.round((new Date(today) - new Date(list.reduce((m, t) => t.date && t.date < m ? t.date : m, today))) / 86400000) + 1);
+  const COLORS = ['#e11d48','#f59e0b','#10b981','#0ea5e9','#8b5cf6','#ec4899','#14b8a6','#f97316','#64748b'];
+  const catLabel = (c) => (!c || c === 'هزینه بانکی' || c === 'واریز بانکی') ? 'دسته‌بندی‌نشده' : c;
+  const groupSum = (arr, keyFn) => {
+    const m = new Map();
+    for (const t of arr) { const k = keyFn(t); m.set(k, (m.get(k) || 0) + Number(t.amount || 0)); }
+    return [...m.entries()].map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount);
+  };
+  const byCat = groupSum(expenseTxs, t => catLabel(t.category));
+  const byParty = groupSum(expenseTxs, t => (t.counterparty || '').trim() || 'نامشخص').slice(0, 5);
+  const byProject = groupSum(expenseTxs.filter(t => t.projectId),
+    t => (projects.find(p => p.id === t.projectId) || {}).title || 'پروژه حذف‌شده');
+  const pct = (v) => expense ? Math.round((v / expense) * 1000) / 10 : 0;
+
+  // Donut: top 7 + سایر
+  const donutData = byCat.length > 7
+    ? [...byCat.slice(0, 7), { name: 'سایر', amount: byCat.slice(7).reduce((s, c) => s + c.amount, 0) }]
+    : byCat;
+  const R = 70, CIRC = 2 * Math.PI * R;
+  let acc = 0;
+  const donutSegs = donutData.map((c, i) => {
+    const frac = expense ? c.amount / expense : 0;
+    const seg = `<circle cx="90" cy="90" r="${R}" fill="none" stroke="${COLORS[i % COLORS.length]}" stroke-width="26"
+      stroke-dasharray="${(frac * CIRC).toFixed(1)} ${CIRC.toFixed(1)}" stroke-dashoffset="${(-acc * CIRC).toFixed(1)}" transform="rotate(-90 90 90)"/>`;
+    acc += frac;
+    return seg;
+  }).join('');
+
+  // روند ۶ ماه اخیر
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const k = curKey - i;
+    const jy = Math.floor(k / 12), jm = (k % 12) + 1;
+    const mtx = txs.filter(t => { if (!t.date) return false; const j = isoToJalali(t.date); return monthKey(j.jy, j.jm) === k; });
+    months.push({
+      label: J_MONTHS[jm - 1],
+      inc: mtx.filter(t => t.type === 'INCOME').reduce((s, t) => s + Number(t.amount || 0), 0),
+      exp: mtx.filter(t => t.type === 'EXPENSE').reduce((s, t) => s + Number(t.amount || 0), 0)
+    });
+  }
+  const maxMonth = Math.max(1, ...months.flatMap(m => [m.inc, m.exp]));
+
+  const barRow = (name, amount, i) => `
+    <div class="analysis-bar-row">
+      <div class="row-between"><span class="strong">${esc(name)}</span>
+      <span class="num">${toman(amount)} · ${fa(pct(amount))}٪</span></div>
+      <div class="analysis-track"><div class="analysis-fill" style="width:${expense ? Math.max(2, (amount / expense) * 100) : 0}%;background:${COLORS[i % COLORS.length]}"></div></div>
+    </div>`;
+
+  return `
+    <div class="stack-md">
+      <div class="tabs">
+        ${[['month','این ماه'],['prev','ماه قبل'],['3m','۳ ماه اخیر'],['all','همه']].map(([k, l]) =>
+          `<button class="tab-btn ${range === k ? 'active' : ''}" data-analysis-range="${k}">${l}</button>`).join('')}
+      </div>
+      <div class="grid grid-4">
+        <div class="card"><div class="small muted">مجموع درآمد</div><div class="analysis-num" style="color:var(--ok)">${toman(income)}</div></div>
+        <div class="card"><div class="small muted">مجموع خرج</div><div class="analysis-num" style="color:var(--danger)">${toman(expense)}</div></div>
+        <div class="card"><div class="small muted">تراز (درآمد − خرج)</div><div class="analysis-num" style="color:${income - expense >= 0 ? 'var(--ok)' : 'var(--danger)'}">${toman(income - expense)}</div></div>
+        <div class="card"><div class="small muted">میانگین خرج روزانه</div><div class="analysis-num">${toman(expense / days)}</div></div>
+      </div>
+
+      ${expense ? `
+      <div class="grid grid-2">
+        <div class="card stack-sm">
+          <h3 class="card-title">💸 بیشترین خرج مربوط به چی بوده؟</h3>
+          ${byCat.map((c, i) => barRow(c.name, c.amount, i)).join('')}
+        </div>
+        <div class="card stack-sm">
+          <h3 class="card-title">🍩 سهم دسته‌های خرج</h3>
+          <div class="analysis-donut-wrap">
+            <svg viewBox="0 0 180 180" class="analysis-donut">${donutSegs}
+              <text x="90" y="86" text-anchor="middle" class="analysis-donut-total">${fa(expense.toLocaleString('en-US'))}</text>
+              <text x="90" y="106" text-anchor="middle" class="analysis-donut-sub">تومان خرج</text>
+            </svg>
+            <div class="stack-sm" style="flex:1;min-width:150px">
+              ${donutData.map((c, i) => `<div class="row-between"><span><span class="analysis-dot" style="background:${COLORS[i % COLORS.length]}"></span>${esc(c.name)}</span><span class="num">${fa(pct(c.amount))}٪</span></div>`).join('')}
+            </div>
+          </div>
+        </div>
+      </div>` : '<div class="card muted">در این بازه خرجی ثبت نشده؛ وقتی تراکنش خرج بیاد نمودارش اینجا میاد 📊</div>'}
+
+      <div class="card stack-sm">
+        <h3 class="card-title">📈 روند درآمد و خرج ۶ ماه اخیر</h3>
+        <div class="analysis-trend">
+          ${months.map(m => `
+            <div class="analysis-trend-month">
+              <div class="analysis-trend-bars">
+                <div class="analysis-trend-col" title="درآمد ${toman(m.inc)}" style="height:${Math.max(2, (m.inc / maxMonth) * 100)}%;background:var(--ok)"></div>
+                <div class="analysis-trend-col" title="خرج ${toman(m.exp)}" style="height:${Math.max(2, (m.exp / maxMonth) * 100)}%;background:var(--danger)"></div>
+              </div>
+              <div class="small strong">${esc(m.label)}</div>
+              <div class="small muted num">+${fa(m.inc.toLocaleString('en-US'))}</div>
+              <div class="small muted num">−${fa(m.exp.toLocaleString('en-US'))}</div>
+            </div>`).join('')}
+        </div>
+        <div class="small muted"><span class="analysis-dot" style="background:var(--ok)"></span>درآمد
+        <span class="analysis-dot" style="background:var(--danger);margin-right:14px"></span>خرج (مبلغ‌ها به تومان)</div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card stack-sm">
+          <h3 class="card-title">👥 بیشترین طرف مقابل‌ها (خرج)</h3>
+          ${byParty.length ? byParty.map((c, i) => barRow(c.name, c.amount, i)).join('') : '<div class="muted small">داده‌ای نیست.</div>'}
+        </div>
+        <div class="card stack-sm">
+          <h3 class="card-title">🎯 خرج به تفکیک پروژه</h3>
+          ${byProject.length ? byProject.map((c, i) => barRow(c.name, c.amount, i)).join('') : '<div class="muted small">خرجی به پروژه‌ای وصل نشده؛ موقع دسته‌بندی تراکنش پروژه رو انتخاب کن.</div>'}
+        </div>
+      </div>
+    </div>`;
+}
+
 
 function renderFitness() {
   const { fitness, user, today } = state.data;
@@ -1330,6 +1470,8 @@ document.addEventListener('click', async (e) => {
 
   const fTab = e.target.closest('[data-finance-tab]');
   if (fTab) { state.financeTab = fTab.dataset.financeTab; return render(); }
+  const aRange = e.target.closest('[data-analysis-range]');
+  if (aRange) { state.analysisRange = aRange.dataset.analysisRange; return render(); }
 
   // Calendar nav & select
   const calNav = e.target.closest('[data-cal-nav]');
