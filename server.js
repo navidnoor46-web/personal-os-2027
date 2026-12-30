@@ -618,6 +618,56 @@ function calcProjectProgress(project) {
   return totalW > 0 ? Math.round((doneW / totalW) * 100) : 0;
 }
 
+
+function validStepWeight(value) {
+  const w = Number(value);
+  return Number.isFinite(w) && w >= 1 && w <= 100 ? w : null;
+}
+function validIsoDate(value) {
+  const v = String(value || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(v + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null;
+}
+function linkedTasksForStep(project, step) {
+  return store.tasks.filter(t => t.stepId === step.id || (step.taskId && t.id === step.taskId));
+}
+function linkedTaskForStep(project, step) {
+  const list = linkedTasksForStep(project, step);
+  if (!list.length) { step.taskId = null; return null; }
+  const task = list[0];
+  // زمان‌بندی دوباره یا داده قدیمی نباید کار تکراری نگه دارد
+  if (list.length > 1) {
+    const extraIds = new Set(list.slice(1).map(t => t.id));
+    store.tasks = store.tasks.filter(t => !extraIds.has(t.id));
+  }
+  task.stepId = step.id;
+  task.projectId = project.id;
+  step.taskId = task.id;
+  return task;
+}
+function syncStepToLinkedTask(project, step) {
+  const task = linkedTaskForStep(project, step);
+  if (task) {
+    task.title = step.title;
+    task.done = Boolean(step.done);
+  }
+  return task;
+}
+function removeLinkedTaskForStep(project, step) {
+  const ids = new Set(linkedTasksForStep(project, step).map(t => t.id));
+  if (ids.size) store.tasks = store.tasks.filter(t => !ids.has(t.id));
+  step.taskId = null;
+  return ids.size;
+}
+function findStepById(stepId) {
+  for (const project of store.projects) {
+    const step = (project.steps || []).find(x => x.id === stepId);
+    if (step) return { project, step };
+  }
+  return null;
+}
+
 function calcNetWorth() {
   const cash = store.finance.accounts.reduce((s, a) => s + Number(a.balance || 0), 0);
   const prices = store.finance.prices;
@@ -805,6 +855,7 @@ function visibleForUser(item, user) {
 
 function buildUserBootstrap(user) {
   const today = formatIsoDateInTehran();
+  for (const project of store.projects) for (const step of project.steps || []) linkedTaskForStep(project, step);
   const projects = store.projects.filter(p => visibleForUser(p, user));
   const tasks = store.tasks.filter(t => visibleForUser(t, user));
   const weights = store.fitness.weights.slice(-160);
@@ -985,6 +1036,7 @@ async function handleRequest(req, res) {
         if (st) {
           st.done = body.done !== undefined ? Boolean(body.done) : true;
           st.completedByAgent = st.done ? auth.key.name : null;
+          syncStepToLinkedTask(p, st);
           logAgentActivity(auth.key.name, 'step.completed', `${p.title}: ${st.title}`);
           saveStore();
           if (st.done) fireWebhooks('step.completed', { projectId: p.id, step: st });
@@ -1096,7 +1148,7 @@ async function handleRequest(req, res) {
         ownerId: user.id,
         budgetGoal: Number(b.budgetGoal || 0),
         targetDate: b.targetDate || '',
-        steps: Array.isArray(b.steps) ? b.steps.map(s => ({ id: uid('st'), title: String(s.title), weight: Number(s.weight || 10), done: false, completedByAgent: null })) : [],
+        steps: Array.isArray(b.steps) ? b.steps.filter(s => String(s.title || '').trim()).map(s => ({ id: uid('st'), title: String(s.title).trim(), weight: validStepWeight(s.weight) ?? 10, done: false, completedByAgent: null, taskId: null })) : [],
         createdAt: new Date().toISOString()
       };
       store.projects.unshift(project);
@@ -1122,6 +1174,8 @@ async function handleRequest(req, res) {
         return sendJson(res, 200, { ok: true, project: p });
       }
       if (method === 'DELETE') {
+        const project = store.projects[idx];
+        for (const step of project.steps || []) removeLinkedTaskForStep(project, step);
         store.projects.splice(idx, 1);
         saveStore();
         return sendJson(res, 200, { ok: true });
@@ -1133,11 +1187,65 @@ async function handleRequest(req, res) {
       const p = store.projects.find(x => x.id === projStepAdd[1] && visibleForUser(x, user));
       if (!p) return sendJson(res, 404, { error: 'پروژه پیدا نشد.' });
       const b = await readBody(req);
-      if (!b.title) return sendJson(res, 400, { error: 'عنوان قدم الزامی است.' });
-      const step = { id: uid('st'), title: String(b.title).trim(), weight: Math.max(1, Number(b.weight || 10)), done: false, completedByAgent: null };
+      const title = String(b.title || '').trim();
+      if (!title) return sendJson(res, 400, { error: 'عنوان قدم الزامی است.' });
+      const weight = b.weight === undefined || b.weight === '' ? 10 : validStepWeight(b.weight);
+      if (weight === null) return sendJson(res, 400, { error: 'وزن قدم باید عددی بین ۱ تا ۱۰۰ باشد.' });
+      const step = { id: uid('st'), title, weight, done: false, completedByAgent: null, taskId: null };
       p.steps.push(step);
       saveStore();
       return sendJson(res, 201, { ok: true, step });
+    }
+
+    const projStepSchedule = pathname.match(/^\/api\/projects\/([^/]+)\/steps\/([^/]+)\/schedule$/);
+    if (projStepSchedule && (method === 'POST' || method === 'DELETE')) {
+      const p = store.projects.find(x => x.id === projStepSchedule[1] && visibleForUser(x, user));
+      if (!p) return sendJson(res, 404, { error: 'پروژه پیدا نشد.' });
+      const st = (p.steps || []).find(s => s.id === projStepSchedule[2]);
+      if (!st) return sendJson(res, 404, { error: 'قدم پیدا نشد.' });
+      if (method === 'DELETE') {
+        removeLinkedTaskForStep(p, st);
+        saveStore();
+        return sendJson(res, 200, { ok: true, step: st, task: null });
+      }
+      const b = await readBody(req);
+      const dueDate = validIsoDate(b.dueDate);
+      if (!dueDate) return sendJson(res, 400, { error: 'تاریخ روز خاص نامعتبر است.' });
+      const assignee = b.assignee === undefined || b.assignee === '' ? user.id : String(b.assignee);
+      if (!store.users.some(u => u.id === assignee)) return sendJson(res, 400, { error: 'شخص انتخاب‌شده نامعتبر است.' });
+      let task = linkedTaskForStep(p, st);
+      if (!task) {
+        task = {
+          id: uid('tk'),
+          title: st.title,
+          scope: 'DAILY',
+          priority: 'MUST_DO',
+          dueDate,
+          projectId: p.id,
+          stepId: st.id,
+          visibility: p.visibility === 'PRIVATE' && assignee === p.ownerId ? 'PRIVATE' : 'SHARED',
+          ownerId: user.id,
+          assignee,
+          done: Boolean(st.done),
+          waitingFor: '',
+          lastFollowUp: null,
+          createdAt: new Date().toISOString()
+        };
+        store.tasks.unshift(task);
+        st.taskId = task.id;
+      } else {
+        task.title = st.title;
+        task.scope = 'DAILY';
+        task.priority = 'MUST_DO';
+        task.dueDate = dueDate;
+        task.projectId = p.id;
+        task.stepId = st.id;
+        task.assignee = assignee;
+        task.done = Boolean(st.done);
+        if (assignee !== task.ownerId) task.visibility = 'SHARED';
+      }
+      saveStore();
+      return sendJson(res, 200, { ok: true, step: st, task });
     }
 
     const projStepItem = pathname.match(/^\/api\/projects\/([^/]+)\/steps\/([^/]+)$/);
@@ -1149,17 +1257,27 @@ async function handleRequest(req, res) {
       if (method === 'PATCH') {
         const b = await readBody(req);
         const st = p.steps[sIdx];
+        if (b.title !== undefined) {
+          const title = String(b.title).trim();
+          if (!title) return sendJson(res, 400, { error: 'عنوان قدم نمی‌تواند خالی باشد.' });
+          st.title = title;
+        }
+        if (b.weight !== undefined) {
+          const weight = validStepWeight(b.weight);
+          if (weight === null) return sendJson(res, 400, { error: 'وزن قدم باید عددی بین ۱ تا ۱۰۰ باشد.' });
+          st.weight = weight;
+        }
         if (b.done !== undefined) st.done = Boolean(b.done);
-        if (b.title !== undefined) st.title = String(b.title).trim();
-        if (b.weight !== undefined) st.weight = Math.max(1, Number(b.weight));
+        const task = syncStepToLinkedTask(p, st);
         saveStore();
         if (st.done) {
           fireWebhooks('step.completed', { projectId: p.id, step: st });
           if (calcProjectProgress(p) === 100) fireWebhooks('project.completed', { project: p });
         }
-        return sendJson(res, 200, { ok: true, step: st });
+        return sendJson(res, 200, { ok: true, step: st, task, progress: calcProjectProgress(p) });
       }
       if (method === 'DELETE') {
+        removeLinkedTaskForStep(p, p.steps[sIdx]);
         p.steps.splice(sIdx, 1);
         saveStore();
         return sendJson(res, 200, { ok: true });
@@ -1203,10 +1321,24 @@ async function handleRequest(req, res) {
         if (b.assignee !== undefined && store.users.some(u => u.id === b.assignee)) t.assignee = b.assignee;
         if (b.done !== undefined) t.done = Boolean(b.done);
         if (b.followUpToday) t.lastFollowUp = formatIsoDateInTehran();
+        if (t.stepId && (b.done !== undefined || b.title !== undefined)) {
+          const found = findStepById(t.stepId);
+          if (found) {
+            if (b.done !== undefined) found.step.done = Boolean(t.done);
+            if (b.title !== undefined && String(b.title).trim()) found.step.title = String(b.title).trim();
+            found.step.taskId = t.id;
+            t.projectId = found.project.id;
+          }
+        }
         saveStore();
         return sendJson(res, 200, { ok: true, task: t });
       }
       if (method === 'DELETE') {
+        const task = store.tasks[idx];
+        if (task.stepId) {
+          const found = findStepById(task.stepId);
+          if (found && found.step.taskId === task.id) found.step.taskId = null;
+        }
         store.tasks.splice(idx, 1);
         saveStore();
         return sendJson(res, 200, { ok: true });

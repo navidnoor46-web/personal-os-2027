@@ -683,3 +683,4 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .habit-report-row { display:flex; align-items:center; gap:10px; }
 .habit-report-name { min-width:130px; font-weight:700; }
 input[type="range"] { accent-color: var(--ok); }
+.badge-ellipsis { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }

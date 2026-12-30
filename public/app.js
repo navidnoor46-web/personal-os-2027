@@ -109,6 +109,62 @@ function assigneeBadge(t) {
   const cls = id === 'u_partner' ? 'badge-gold' : 'badge-accent';
   return `<span class="badge ${cls}">${esc(userName(id))}</span>`;
 }
+function jalaliDateLabel(iso) {
+  if (!iso) return '';
+  const j = isoToJalali(iso);
+  return `${fa(j.jd)} ${J_MONTHS[j.jm - 1]}`;
+}
+function linkedTaskForStep(st) {
+  return (state.data?.tasks || []).find(t => t.id === st.taskId || t.stepId === st.id) || null;
+}
+function taskProjectBadge(t) {
+  if (!t.projectId) return '';
+  const project = (state.data?.projects || []).find(p => p.id === t.projectId);
+  if (!project) return '';
+  const label = t.stepId ? `🎯 قدم پروژه: ${project.title}` : `🎯 ${project.title}`;
+  return `<span class="badge badge-accent badge-ellipsis" title="${esc(label)}">${esc(label)}</span>`;
+}
+function openStepScheduleModal() {
+  const sch = state.stepSchedule;
+  if (!sch) return;
+  const project = (state.data.projects || []).find(p => p.id === sch.projectId);
+  const step = (project?.steps || []).find(x => x.id === sch.stepId);
+  if (!project || !step) return;
+  const linked = linkedTaskForStep(step);
+  const daysInMonth = jalaliMonthLen(sch.jy, sch.jm);
+  const firstIso = jalaliToIso(sch.jy, sch.jm, 1);
+  const startOffset = (new Date(firstIso + 'T00:00:00Z').getUTCDay() + 1) % 7;
+  let cells = '';
+  for (let i = 0; i < startOffset; i++) cells += '<div></div>';
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = jalaliToIso(sch.jy, sch.jm, d);
+    cells += `<button type="button" class="cal-day ${iso === state.data.today ? 'today' : ''} ${iso === sch.dueDate ? 'selected' : ''}" data-step-cal-select="${iso}">${fa(d)}</button>`;
+  }
+  const users = state.data.users || [{ id: 'u_owner', name: 'نوید' }, { id: 'u_partner', name: 'مهدیه' }];
+  openModal(linked ? 'تغییر روز خاص قدم' : 'چسباندن قدم به یک روز خاص', `
+    <form id="scheduleStepForm" data-project-id="${esc(project.id)}" data-step-id="${esc(step.id)}" class="stack-sm">
+      <div>
+        <div class="strong">${esc(step.title)}</div>
+        <div class="small muted">پروژه: ${esc(project.title)} · این قدم کار حتمی (MUST DO) روز انتخاب‌شده می‌شود.</div>
+      </div>
+      <div class="row-between">
+        <button type="button" class="icon-btn" data-step-cal-nav="-1">→</button>
+        <strong>${J_MONTHS[sch.jm - 1]} ${fa(sch.jy)}</strong>
+        <button type="button" class="icon-btn" data-step-cal-nav="1">←</button>
+      </div>
+      <div class="cal-grid">
+        ${J_DAYS_SHORT.map(d => `<div class="cal-head">${d}</div>`).join('')}
+        ${cells}
+      </div>
+      <div class="small muted">روز انتخاب‌شده: <strong>${jalaliDateLabel(sch.dueDate)} ${fa(isoToJalali(sch.dueDate).jy)}</strong></div>
+      <label class="field"><span>برای چه کسی؟</span>
+        <select name="assignee" id="stepScheduleAssignee">${users.map(u => `<option value="${esc(u.id)}" ${u.id === sch.assignee ? 'selected' : ''}>${esc(u.name === 'همسر' ? 'مهدیه' : u.name)}</option>`).join('')}</select>
+      </label>
+      <button type="submit" class="btn btn-primary">${linked ? 'ذخیره روز جدید' : 'ثبت به‌عنوان کار حتمی این روز 📅'}</button>
+      ${linked ? `<button type="button" class="btn btn-danger" data-unschedule-step="${esc(project.id)}:${esc(step.id)}">برداشتن زمان‌بندی (حذف کار حتمی)</button>` : ''}
+    </form>
+  `);
+}
 function habitOwnerBadge(h) {
   const id = h.ownerId || h.userId || 'u_owner';
   const cls = id === 'u_partner' ? 'badge-gold' : 'badge-accent';
@@ -162,6 +218,7 @@ const state = {
   habitTab: null,
   fitnessTab: null,
   selectedDate: null,
+  stepSchedule: null,
   calJy: 1405,
   calJm: 10,
   citySearchMode: false,
@@ -498,7 +555,7 @@ function renderHome() {
                 <button class="check-box ${t.done ? 'checked' : ''}" data-toggle-task="${esc(t.id)}:${t.done ? 0 : 1}">${t.done ? '✓' : ''}</button>
                 <div>
                   <div class="item-title">${esc(t.title)}</div>
-                  <div class="small muted">${t.priority === 'MUST_DO' ? '🔴 اجباری' : 'عادی'} ${t.waitingFor ? `· منتظر: ${esc(t.waitingFor)}` : ''}</div>
+                  <div class="small muted">${t.priority === 'MUST_DO' ? '🔴 اجباری' : 'عادی'} ${taskProjectBadge(t)} ${t.waitingFor ? `· منتظر: ${esc(t.waitingFor)}` : ''}</div>
                 </div>
               </div>
             </div>
@@ -589,16 +646,23 @@ function renderProjects() {
               ` : ''}
 
               <div class="stack-sm">
-                ${(p.steps || []).map(st => `
+                ${(p.steps || []).map(st => {
+                  const linked = linkedTaskForStep(st);
+                  return `
                   <div class="list-item ${st.done ? 'done' : ''}">
-                    <div class="row" style="flex:1">
+                    <div class="row" style="flex:1;min-width:0;flex-wrap:wrap">
                       <button class="check-box ${st.done ? 'checked' : ''}" data-toggle-step="${esc(p.id)}:${esc(st.id)}:${st.done ? 0 : 1}">${st.done ? '✓' : ''}</button>
                       <span class="item-title">${esc(st.title)}</span>
                       <span class="badge">وزن ${fa(st.weight)}</span>
+                      ${linked ? `<span class="badge badge-danger">📅 ${jalaliDateLabel(linked.dueDate)} · حتمی · ${esc(userName(linked.assignee || linked.ownerId))}</span>` : ''}
                     </div>
-                    <button class="icon-btn" data-del-step="${esc(p.id)}:${esc(st.id)}" title="حذف قدم">✕</button>
-                  </div>
-                `).join('')}
+                    <div class="row" style="flex-shrink:0">
+                      <button class="btn btn-soft btn-sm" data-schedule-step="${esc(p.id)}:${esc(st.id)}" title="چسباندن به یک روز خاص">${linked ? '📅 تغییر روز' : '📅 روز خاص'}</button>
+                      <button class="icon-btn" data-edit-step="${esc(p.id)}:${esc(st.id)}" title="ویرایش قدم">✏️</button>
+                      <button class="icon-btn" data-del-step="${esc(p.id)}:${esc(st.id)}" title="حذف قدم">✕</button>
+                    </div>
+                  </div>`;
+                }).join('')}
                 <form class="row" data-add-step-form="${esc(p.id)}">
                   <input type="text" name="title" placeholder="قدم جدید..." required style="flex:1" />
                   <input type="number" name="weight" value="20" min="1" max="100" style="width:76px" title="وزن" />
@@ -639,7 +703,7 @@ function renderPlanner() {
             <button class="check-box" data-toggle-task="${esc(t.id)}:1"></button>
             <div>
               <div class="item-title">${esc(t.title)}</div>
-              <div class="small muted">${assigneeBadge(t)} ${t.priority === 'MUST_DO' ? '<span class="badge badge-danger">اجباری</span>' : ''}</div>
+              <div class="small muted">${assigneeBadge(t)} ${t.priority === 'MUST_DO' ? '<span class="badge badge-danger">اجباری</span>' : ''} ${taskProjectBadge(t)}</div>
             </div>
           </div>
         </div>`).join('') : '<div class="muted small">کاری نیست 🎉</div>'}
@@ -708,7 +772,7 @@ function renderPlanner() {
                   <button class="check-box ${t.done ? 'checked' : ''}" data-toggle-task="${esc(t.id)}:${t.done ? 0 : 1}">${t.done ? '✓' : ''}</button>
                   <div>
                     <div class="item-title">${esc(t.title)}</div>
-                    <div class="small muted">${assigneeBadge(t)} ${t.priority === 'MUST_DO' ? '<span class="badge badge-danger">اجباری</span>' : ''} ${t.dueDate ? fa(isoToJalali(t.dueDate).jd) + ' ' + J_MONTHS[isoToJalali(t.dueDate).jm - 1] : ''}</div>
+                    <div class="small muted">${assigneeBadge(t)} ${t.priority === 'MUST_DO' ? '<span class="badge badge-danger">اجباری</span>' : ''} ${taskProjectBadge(t)} ${t.dueDate ? fa(isoToJalali(t.dueDate).jd) + ' ' + J_MONTHS[isoToJalali(t.dueDate).jm - 1] : ''}</div>
                   </div>
                 </div>
                 <button class="icon-btn" data-del-task="${esc(t.id)}">✕</button>
@@ -1592,14 +1656,77 @@ document.addEventListener('click', async (e) => {
   const stToggle = e.target.closest('[data-toggle-step]');
   if (stToggle) {
     const [pid, sid, done] = stToggle.dataset.toggleStep.split(':');
-    await api(`/api/projects/${pid}/steps/${sid}`, { method: 'PATCH', body: JSON.stringify({ done: done === '1' }) });
-    return loadBootstrap();
+    try {
+      await api(`/api/projects/${pid}/steps/${sid}`, { method: 'PATCH', body: JSON.stringify({ done: done === '1' }) });
+      return loadBootstrap();
+    } catch (err) { return toast(err.message); }
+  }
+  const stEdit = e.target.closest('[data-edit-step]');
+  if (stEdit) {
+    const [pid, sid] = stEdit.dataset.editStep.split(':');
+    const project = (state.data.projects || []).find(p => p.id === pid);
+    const step = (project?.steps || []).find(x => x.id === sid);
+    if (!step) return;
+    openModal('ویرایش قدم پروژه', `
+      <form id="editStepForm" data-project-id="${esc(pid)}" data-step-id="${esc(sid)}" class="stack-sm">
+        <label class="field"><span>عنوان قدم</span><input name="title" value="${esc(step.title)}" required /></label>
+        <label class="field"><span>وزن قدم (۱ تا ۱۰۰)</span><input type="number" name="weight" min="1" max="100" value="${esc(step.weight)}" required /></label>
+        <div class="small muted">با تغییر وزن، درصد پیشرفت پروژه خودکار به‌روز می‌شود.</div>
+        <button type="submit" class="btn btn-primary">ذخیره تغییرات</button>
+      </form>
+    `);
+    return;
+  }
+  const stSchedule = e.target.closest('[data-schedule-step]');
+  if (stSchedule) {
+    const [pid, sid] = stSchedule.dataset.scheduleStep.split(':');
+    const project = (state.data.projects || []).find(p => p.id === pid);
+    const step = (project?.steps || []).find(x => x.id === sid);
+    if (!step) return;
+    const linked = linkedTaskForStep(step);
+    const dueDate = linked?.dueDate || state.data.today;
+    const j = isoToJalali(dueDate);
+    state.stepSchedule = { projectId: pid, stepId: sid, dueDate, jy: j.jy, jm: j.jm, assignee: linked?.assignee || state.data.user.id };
+    openStepScheduleModal();
+    return;
+  }
+  const stCalNav = e.target.closest('[data-step-cal-nav]');
+  if (stCalNav && state.stepSchedule) {
+    const sel = document.getElementById('stepScheduleAssignee');
+    if (sel) state.stepSchedule.assignee = sel.value;
+    state.stepSchedule.jm += Number(stCalNav.dataset.stepCalNav);
+    if (state.stepSchedule.jm < 1) { state.stepSchedule.jm = 12; state.stepSchedule.jy -= 1; }
+    if (state.stepSchedule.jm > 12) { state.stepSchedule.jm = 1; state.stepSchedule.jy += 1; }
+    openStepScheduleModal();
+    return;
+  }
+  const stCalSel = e.target.closest('[data-step-cal-select]');
+  if (stCalSel && state.stepSchedule) {
+    const sel = document.getElementById('stepScheduleAssignee');
+    if (sel) state.stepSchedule.assignee = sel.value;
+    state.stepSchedule.dueDate = stCalSel.dataset.stepCalSelect;
+    openStepScheduleModal();
+    return;
+  }
+  const stUnschedule = e.target.closest('[data-unschedule-step]');
+  if (stUnschedule && confirm('زمان‌بندی این قدم برداشته و کار حتمی‌اش حذف شود؟')) {
+    const [pid, sid] = stUnschedule.dataset.unscheduleStep.split(':');
+    try {
+      await api(`/api/projects/${pid}/steps/${sid}/schedule`, { method: 'DELETE' });
+      closeModal(); toast('زمان‌بندی قدم برداشته شد'); return loadBootstrap();
+    } catch (err) { return toast(err.message); }
   }
   const stDel = e.target.closest('[data-del-step]');
   if (stDel) {
     const [pid, sid] = stDel.dataset.delStep.split(':');
-    await api(`/api/projects/${pid}/steps/${sid}`, { method: 'DELETE' });
-    return loadBootstrap();
+    const project = (state.data.projects || []).find(p => p.id === pid);
+    const step = (project?.steps || []).find(x => x.id === sid);
+    const linked = step ? linkedTaskForStep(step) : null;
+    if (!confirm(linked ? 'این قدم و کار حتمی لینک‌شده‌اش حذف شوند؟' : 'این قدم حذف شود؟')) return;
+    try {
+      await api(`/api/projects/${pid}/steps/${sid}`, { method: 'DELETE' });
+      return loadBootstrap();
+    } catch (err) { return toast(err.message); }
   }
   const pDel = e.target.closest('[data-del-project]');
   if (pDel && confirm('این پروژه حذف شود؟')) {
@@ -1972,7 +2099,18 @@ document.addEventListener('submit', async (e) => {
     }
     if (f.dataset.addStepForm) {
       await api(`/api/projects/${f.dataset.addStepForm}/steps`, { method: 'POST', body: JSON.stringify(Object.fromEntries(fd)) });
-      return loadBootstrap();
+      toast('قدم اضافه شد ✓'); return loadBootstrap();
+    }
+    if (f.id === 'editStepForm') {
+      await api(`/api/projects/${f.dataset.projectId}/steps/${f.dataset.stepId}`, { method: 'PATCH', body: JSON.stringify(Object.fromEntries(fd)) });
+      closeModal(); toast('قدم ویرایش شد ✓'); return loadBootstrap();
+    }
+    if (f.id === 'scheduleStepForm') {
+      await api(`/api/projects/${f.dataset.projectId}/steps/${f.dataset.stepId}/schedule`, {
+        method: 'POST',
+        body: JSON.stringify({ dueDate: state.stepSchedule?.dueDate, assignee: fd.get('assignee') })
+      });
+      closeModal(); toast('قدم به‌عنوان کار حتمی آن روز ثبت شد 📅'); return loadBootstrap();
     }
     if (f.id === 'newTaskForm') {
       const payload = Object.fromEntries(fd);
