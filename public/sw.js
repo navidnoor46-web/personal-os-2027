@@ -1,4 +1,4 @@
-const CACHE_NAME = 'personal-os-calm-v8';
+const CACHE_NAME = 'personal-os-calm-v9';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

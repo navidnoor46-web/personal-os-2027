@@ -807,8 +807,8 @@ function buildUserBootstrap(user) {
   const today = formatIsoDateInTehran();
   const projects = store.projects.filter(p => visibleForUser(p, user));
   const tasks = store.tasks.filter(t => visibleForUser(t, user));
-  const weights = store.fitness.weights.filter(w => w.userId === user.id).slice(-30);
-  const habits = store.fitness.habits.filter(h => h.userId === user.id).slice(-35);
+  const weights = store.fitness.weights.slice(-160);
+  const habits = store.fitness.habits.slice(-160);
   const customHabits = (store.fitness.customHabits || []).map(h => ({ ...h, ownerId: h.ownerId || h.userId }));
   const habitChecks = (store.fitness.habitChecks || []).slice(-2000).map(c => { const value = c.value !== undefined && c.value !== null ? Math.max(0, Math.min(1, Number(c.value) || 0)) : (c.done ? 1 : 0); return { ...c, value, done: value > 0 }; });
   return {
@@ -823,7 +823,7 @@ function buildUserBootstrap(user) {
       city: user.city || PRESET_CITIES[0],
       weightGoal: user.weightGoal || 75
     },
-    users: store.users.map(u => ({ id: u.id, name: u.name })),
+    users: store.users.map(u => ({ id: u.id, name: u.name, weightGoal: u.weightGoal || 75 })),
     presetCities: PRESET_CITIES,
     projects,
     tasks,
@@ -1024,7 +1024,11 @@ async function handleRequest(req, res) {
           lon: Number(body.city.lon)
         };
       }
-      if (body.weightGoal !== undefined) user.weightGoal = Number(body.weightGoal);
+      if (body.weightGoal !== undefined) {
+        const target = ['u_owner', 'u_partner'].includes(body.userId)
+          ? store.users.find(u => u.id === body.userId) || user : user;
+        target.weightGoal = Number(body.weightGoal);
+      }
       if (body.newPassword && String(body.newPassword).length >= 6) {
         user.passwordHash = hashPassword(String(body.newPassword));
       }
@@ -1488,9 +1492,10 @@ async function handleRequest(req, res) {
       const w = Number(b.weight);
       if (!w || w < 25 || w > 250) return sendJson(res, 400, { error: 'وزن معتبر وارد کنید.' });
       const date = b.date || formatIsoDateInTehran();
-      const existing = store.fitness.weights.find(x => x.userId === user.id && x.date === date);
+      const targetId = ['u_owner', 'u_partner'].includes(b.userId) ? b.userId : user.id;
+      const existing = store.fitness.weights.find(x => x.userId === targetId && x.date === date);
       if (existing) existing.weight = w;
-      else store.fitness.weights.push({ id: uid('wt'), userId: user.id, date, weight: w });
+      else store.fitness.weights.push({ id: uid('wt'), userId: targetId, date, weight: w });
       store.fitness.weights.sort((a, b2) => a.date.localeCompare(b2.date));
       saveStore();
       return sendJson(res, 200, { ok: true });
@@ -1499,9 +1504,10 @@ async function handleRequest(req, res) {
     if (method === 'POST' && pathname === '/api/fitness/habit') {
       const b = await readBody(req);
       const date = b.date || formatIsoDateInTehran();
-      let h = store.fitness.habits.find(x => x.userId === user.id && x.date === date);
+      const targetId = ['u_owner', 'u_partner'].includes(b.userId) ? b.userId : user.id;
+      let h = store.fitness.habits.find(x => x.userId === targetId && x.date === date);
       if (!h) {
-        h = { id: uid('hb'), userId: user.id, date, workout: false, nutrition: 'GREEN', water: 0 };
+        h = { id: uid('hb'), userId: targetId, date, workout: false, nutrition: 'GREEN', water: 0 };
         store.fitness.habits.push(h);
       }
       if (b.workout !== undefined) h.workout = Boolean(b.workout);

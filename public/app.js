@@ -160,6 +160,7 @@ const state = {
   financeTab: 'accounts',
   analysisRange: 'month',
   habitTab: null,
+  fitnessTab: null,
   selectedDate: null,
   calJy: 1405,
   calJm: 10,
@@ -349,7 +350,7 @@ function renderWeatherCard() {
 }
 
 function renderHome() {
-  const { projects, tasks, finance, netWorth, fitness, today } = state.data;
+  const { projects, tasks, finance, netWorth, fitness, today, user } = state.data;
   const prices = finance.prices || {};
   const overall = projects.length
     ? Math.round(projects.reduce((s, p) => s + projectProgress(p), 0) / projects.length)
@@ -359,7 +360,7 @@ function renderHome() {
   const mustDo = tasks.filter(t => !t.done && t.priority === 'MUST_DO');
   const todayTasks = tasks.filter(t => t.dueDate === today || t.scope === 'DAILY').slice(0, 6);
   const reviewCount = (finance.smsLogs || []).filter(s => s.status === 'NEEDS_REVIEW').length;
-  const todayHabit = (fitness.habits || []).find(h => h.date === today) || { workout: false, nutrition: 'GREEN', water: 0 };
+  const todayHabit = (fitness.habits || []).find(h => h.date === today && h.userId === user.id) || { workout: false, nutrition: 'GREEN', water: 0 };
 
   return `
     <div class="stack-lg">
@@ -1135,7 +1136,9 @@ function renderAnalysis() {
 
 function renderFitness() {
   const { fitness, user, today } = state.data;
-  const habitOwner = state.habitTab || user.id;
+  const profile = state.fitnessTab || user.id;
+  const habitOwner = profile;
+  const profileName = userName(profile);
   const customHabits = (fitness.customHabits || []).filter(h => (h.ownerId || h.userId) === habitOwner);
   const habitChecks = fitness.habitChecks || [];
   const wStart = weekStartIso(today);
@@ -1181,10 +1184,15 @@ function renderFitness() {
         </table>
       </div>` : '<div class="muted small">هنوز عادتی نساختی؛ اولین عادتت رو بالا اضافه کن 🌱</div>'}
     </div>`;
-  const weights = fitness.weights || [];
+  const weights = (fitness.weights || []).filter(w => w.userId === profile);
   const latestW = weights.length ? weights[weights.length - 1].weight : 0;
-  const goalW = user.weightGoal || 75;
-  const todayHabit = (fitness.habits || []).find(h => h.date === today) || { workout: false, nutrition: 'GREEN', water: 0 };
+  const goalW = (state.data.users || []).find(u => u.id === profile)?.weightGoal || user.weightGoal || 75;
+  const startW = weights.length ? weights[0].weight : latestW;
+  const goalPct = latestW && startW !== goalW
+    ? Math.max(0, Math.min(100, Math.round(((startW - latestW) / (startW - goalW)) * 100)))
+    : (latestW && Math.abs(latestW - goalW) < 0.05 ? 100 : 0);
+  const remainW = latestW ? Math.abs(latestW - goalW) : 0;
+  const todayHabit = (fitness.habits || []).find(h => h.date === today && h.userId === profile) || { workout: false, nutrition: 'GREEN', water: 0 };
 
   // Lightweight pure SVG sparkline for weight trend
   let svgChart = '<div class="muted small">با ثبت حداقل ۲ وزن، نمودار روند نمایش داده می‌شود.</div>';
@@ -1207,27 +1215,37 @@ function renderFitness() {
   return `
     <div class="stack-lg">
       <div class="row-between"><h2 style="margin:0">فیتنس و عادت‌های روزانه</h2><button class="btn btn-primary btn-sm" data-goto="habits">هبیت‌ترکر کامل ←</button></div>
+      <div class="habit-tabs">
+        <button class="habit-tab ${profile === 'u_owner' ? 'active' : ''}" data-fitness-tab="u_owner">🧔 نوید</button>
+        <button class="habit-tab ${profile === 'u_partner' ? 'active' : ''}" data-fitness-tab="u_partner">🌸 مهدیه</button>
+      </div>
       <div class="grid grid-2">
         <div class="card stack-md">
           <div class="row-between">
             <div>
-              <div class="small muted">وزن فعلی / هدف</div>
+              <div class="small muted">وزن فعلی / هدف ${esc(profileName)}</div>
               <div style="font-size:24px;font-weight:800" class="num">${fa(latestW)} کیلو <span class="small muted">/ هدف ${fa(goalW)}</span></div>
             </div>
             <button class="btn btn-soft btn-sm" data-action="modal-weight-goal">تغییر هدف</button>
           </div>
           ${svgChart}
+          ${latestW ? `<div class="stack-sm">
+            <div class="row-between small"><span>پیشرفت به هدف ${esc(profileName)}: <strong>${fa(goalPct)}٪</strong></span><span class="muted">${remainW < 0.05 ? 'به هدف رسیدی 🎉' : fa(remainW.toFixed(1)) + ' کیلو تا هدف'}</span></div>
+            <div class="progress-track"><div class="progress-fill" style="width:${goalPct}%"></div></div>
+          </div>` : ''}
+          ${weights.length ? `<div class="small muted">${weights.slice(-5).reverse().map(w => `${fa(isoToJalali(w.date).jd)} ${J_MONTHS[isoToJalali(w.date).jm - 1]}: ${fa(w.weight)} کیلو`).join(' · ')}</div>` : ''}
           <form id="weightForm" class="row">
-            <input type="number" step="0.1" name="weight" placeholder="ثبت وزن امروز (مثلاً 80.5)" required style="flex:1" />
+            <input type="hidden" name="userId" value="${profile}" />
+            <input type="number" step="0.1" name="weight" placeholder="ثبت وزن امروز ${esc(profileName)} (مثلاً 80.5)" required style="flex:1" />
             <button type="submit" class="btn btn-primary">ثبت وزن</button>
           </form>
         </div>
 
         <div class="card stack-md">
-          <h3 class="card-title">عادت‌های امروز</h3>
+          <h3 class="card-title">عادت‌های امروز ${esc(profileName)}</h3>
           <div class="row-between list-item">
             <span>تمرین باشگاه / خانه</span>
-            <button class="btn btn-sm ${todayHabit.workout ? 'btn-ok' : 'btn-soft'}" data-habit-workout="${todayHabit.workout ? 0 : 1}">${todayHabit.workout ? 'انجام شد ✓' : 'ثبت انجام'}</button>
+            <button class="btn btn-sm ${todayHabit.workout ? 'btn-ok' : 'btn-soft'}" data-habit-workout="${todayHabit.workout ? 0 : 1}" data-fitness-user="${profile}">${todayHabit.workout ? 'انجام شد ✓' : 'ثبت انجام'}</button>
           </div>
           <div class="row-between list-item">
             <span>کیفیت تغذیه</span>
@@ -1643,20 +1661,26 @@ document.addEventListener('click', async (e) => {
   // Fitness quick actions
   const hw = e.target.closest('[data-habit-workout]');
   if (hw) {
-    await api('/api/fitness/habit', { method: 'POST', body: JSON.stringify({ workout: hw.dataset.habitWorkout === '1' }) });
+    await api('/api/fitness/habit', { method: 'POST', body: JSON.stringify({ workout: hw.dataset.habitWorkout === '1', userId: hw.dataset.fitnessUser || (state.view === 'fitness' ? (state.fitnessTab || state.data.user.id) : state.data.user.id) }) });
     return loadBootstrap();
   }
   const hn = e.target.closest('[data-habit-nut]');
   if (hn) {
-    await api('/api/fitness/habit', { method: 'POST', body: JSON.stringify({ nutrition: hn.dataset.habitNut }) });
+    await api('/api/fitness/habit', { method: 'POST', body: JSON.stringify({ nutrition: hn.dataset.habitNut, userId: state.view === 'fitness' ? (state.fitnessTab || state.data.user.id) : state.data.user.id }) });
     return loadBootstrap();
   }
   const hwt = e.target.closest('[data-habit-water]');
   if (hwt) {
-    await api('/api/fitness/habit', { method: 'POST', body: JSON.stringify({ water: Number(hwt.dataset.habitWater) }) });
+    await api('/api/fitness/habit', { method: 'POST', body: JSON.stringify({ water: Number(hwt.dataset.habitWater), userId: state.view === 'fitness' ? (state.fitnessTab || state.data.user.id) : state.data.user.id }) });
     return loadBootstrap();
   }
 
+  const fitnessTabBtn = e.target.closest('[data-fitness-tab]');
+  if (fitnessTabBtn) {
+    state.fitnessTab = fitnessTabBtn.dataset.fitnessTab;
+    render();
+    return;
+  }
   const habitTabBtn = e.target.closest('[data-habit-tab]');
   if (habitTabBtn) {
     state.habitTab = habitTabBtn.dataset.habitTab;
@@ -1842,9 +1866,12 @@ document.addEventListener('click', async (e) => {
       </form>
     `);
   } else if (act === 'modal-weight-goal') {
-    openModal('تغییر وزن هدف', `
+    const goalProfile = state.fitnessTab || state.data.user.id;
+    const goalVal = (state.data.users || []).find(u => u.id === goalProfile)?.weightGoal || state.data.user.weightGoal || 75;
+    openModal('تغییر وزن هدف ' + userName(goalProfile), `
       <form id="weightGoalForm" class="stack-sm">
-        <label class="field"><span>وزن هدف (کیلوگرم)</span><input type="number" step="0.1" name="weightGoal" value="${state.data.user.weightGoal || 75}" required /></label>
+        <input type="hidden" name="userId" value="${goalProfile}" />
+        <label class="field"><span>وزن هدف ${esc(userName(goalProfile))} (کیلوگرم)</span><input type="number" step="0.1" name="weightGoal" value="${goalVal}" required /></label>
         <button type="submit" class="btn btn-primary">ذخیره هدف</button>
       </form>
     `);
