@@ -1519,6 +1519,7 @@ async function handleRequest(req, res) {
         userId: user.id,
         title: String(b.title).trim(),
         icon: String(b.icon || '🌱').trim() || '🌱',
+        color: ['#22c55e','#0ea5e9','#a855f7','#f59e0b','#ef4444','#ec4899','#14b8a6'].includes(b.color) ? b.color : '#22c55e',
         createdAt: new Date().toISOString()
       };
       store.fitness.customHabits.push(habit);
