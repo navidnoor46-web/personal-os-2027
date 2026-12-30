@@ -121,6 +121,25 @@ function ownerSelectHtml() {
     <option value="u_partner" ${cur === 'u_partner' ? 'selected' : ''}>برای مهدیه</option>
   </select>`;
 }
+function habitCheckValue(checks, habitId, date) {
+  const c = (checks || []).find(x => x.habitId === habitId && x.date === date);
+  if (!c) return 0;
+  if (c.value !== undefined && c.value !== null) return Math.max(0, Math.min(1, Number(c.value) || 0));
+  return c.done ? 1 : 0;
+}
+function habitFractionLabel(v) {
+  if (v <= 0) return '';
+  if (v >= 1) return '✓';
+  if (Math.abs(v - 1/3) < 0.04) return '⅓';
+  if (Math.abs(v - 0.5) < 0.04) return '½';
+  if (Math.abs(v - 2/3) < 0.04) return '⅔';
+  return fa(Math.round(v * 100)) + '٪';
+}
+function habitCellStyle(color, v) {
+  if (v <= 0) return '';
+  const alpha = Math.round((0.25 + 0.75 * v) * 100);
+  return `background:color-mix(in srgb, ${color} ${alpha}%, transparent);border-color:${color};color:#fff`;
+}
 function addDaysIso(iso, n) {
   const d = new Date(iso + 'T00:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);
@@ -140,6 +159,7 @@ const state = {
   plannerTab: 'DAILY',
   financeTab: 'accounts',
   analysisRange: 'month',
+  habitTab: null,
   selectedDate: null,
   calJy: 1405,
   calJm: 10,
@@ -1115,17 +1135,18 @@ function renderAnalysis() {
 
 function renderFitness() {
   const { fitness, user, today } = state.data;
-  const customHabits = [...(fitness.customHabits || [])].sort((a, b) => String(a.ownerId || a.userId).localeCompare(String(b.ownerId || b.userId)));
+  const habitOwner = state.habitTab || user.id;
+  const customHabits = (fitness.customHabits || []).filter(h => (h.ownerId || h.userId) === habitOwner);
   const habitChecks = fitness.habitChecks || [];
   const wStart = weekStartIso(today);
   const weekDates = Array.from({ length: 7 }, (_, i) => addDaysIso(wStart, i));
   const dayNames = ['شنبه','یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه'];
-  const isChecked = (habitId, date) => habitChecks.some(c => c.habitId === habitId && c.date === date && c.done);
-  const todayDone = customHabits.filter(h => isChecked(h.id, today)).length;
-  const todayPct = customHabits.length ? Math.round((todayDone / customHabits.length) * 100) : 0;
+  const hVal = (habitId, date) => habitCheckValue(habitChecks, habitId, date);
+  const todayDone = customHabits.filter(h => hVal(h.id, today) > 0).length;
+  const todayPct = customHabits.length ? Math.round((customHabits.reduce((sum, h) => sum + hVal(h.id, today), 0) / customHabits.length) * 100) : 0;
   const elapsedDates = weekDates.filter(d => d <= today);
   const weekTotal = customHabits.length * elapsedDates.length;
-  const weekDone = customHabits.reduce((sum, h) => sum + elapsedDates.filter(d => isChecked(h.id, d)).length, 0);
+  const weekDone = customHabits.reduce((sum, h) => sum + elapsedDates.reduce((a, d) => a + hVal(h.id, d), 0), 0);
   const weekPct = weekTotal ? Math.round((weekDone / weekTotal) * 100) : 0;
   const habitsCard = `
     <div class="card stack-md">
@@ -1134,11 +1155,12 @@ function renderFitness() {
         <span class="badge badge-accent">امروز ${fa(todayDone)} از ${fa(customHabits.length)} عادت = ${fa(todayPct)}٪</span>
       </div>
       <div class="progress-track"><div class="progress-fill" style="width:${todayPct}%"></div></div>
-      <div class="small muted">درصد انجام این هفته تا امروز: ${fa(weekPct)}٪ (${fa(weekDone)} از ${fa(weekTotal)})</div>
+      <div class="small muted">درصد انجام این هفته تا امروز: ${fa(weekPct)}٪</div>
       <form id="newHabitForm" class="row">
         <input type="text" name="icon" placeholder="🌱" maxlength="4" style="width:64px;text-align:center" />
         <input type="text" name="title" placeholder="عادت جدید (مثلاً مطالعه، ورزش، نماز...)" required style="flex:1" />
-        ${ownerSelectHtml()}
+        <input type="text" name="goalText" placeholder="هدف روزانه (مثلاً ۳ ساعت درس)" style="flex:1" />
+        <input type="hidden" name="ownerId" value="${habitOwner}" />
         <button type="submit" class="btn btn-primary btn-sm">+ افزودن عادت</button>
       </form>
       ${customHabits.length ? `
@@ -1147,11 +1169,11 @@ function renderFitness() {
           <thead><tr><th>عادت</th>${weekDates.map((d, i) => `<th class="${d === today ? 'today-col' : ''}">${dayNames[i]}<br><span class="small muted">${fa(isoToJalali(d).jd)}</span></th>`).join('')}<th></th></tr></thead>
           <tbody>
           ${customHabits.map(h => `<tr>
-            <td class="strong">${esc(h.icon || '🌱')} ${esc(h.title)} ${habitOwnerBadge(h)}</td>
+            <td class="strong">${esc(h.icon || '🌱')} ${esc(h.title)} ${h.goalText ? `<div class="small muted">🎯 ${esc(h.goalText)}</div>` : ''}</td>
             ${weekDates.map(d => {
-              const done = isChecked(h.id, d);
+              const v = hVal(h.id, d);
               const future = d > today;
-              return `<td><button class="habit-cell ${done ? 'done' : ''}" ${future ? 'disabled' : `data-habit-check="${esc(h.id)}:${d}:${done ? 0 : 1}"`}>${done ? '✓' : ''}</button></td>`;
+              return `<td><button class="habit-cell" style="${habitCellStyle(h.color || '#22c55e', v)}" title="کلیک: چرخه ۰ ← ⅓ ← ½ ← ⅔ ← کامل" ${future ? 'disabled' : `data-habit-cycle="${esc(h.id)}:${d}"`}>${habitFractionLabel(v)}</button></td>`;
             }).join('')}
             <td><button class="icon-btn" data-del-habit="${esc(h.id)}">✕</button></td>
           </tr>`).join('')}
@@ -1230,38 +1252,99 @@ function renderFitness() {
 
 const HABIT_COLORS = ['#22c55e','#0ea5e9','#a855f7','#f59e0b','#ef4444','#ec4899','#14b8a6'];
 function renderHabits() {
-  const { fitness, today } = state.data;
-  const habits = [...(fitness.customHabits || [])].sort((a, b) => String(a.ownerId || a.userId).localeCompare(String(b.ownerId || b.userId)));
+  const { fitness, today, user } = state.data;
+  const tab = state.habitTab || user.id;
+  const allHabits = fitness.customHabits || [];
+  const habits = allHabits.filter(h => (h.ownerId || h.userId) === tab);
   const checks = fitness.habitChecks || [];
-  const doneSet = new Set(checks.filter(c => c.done).map(c => c.habitId + '|' + c.date));
-  const isDone = (id, d) => doneSet.has(id + '|' + d);
-  const todayDone = habits.filter(h => isDone(h.id, today)).length;
-  const todayPct = habits.length ? Math.round((todayDone / habits.length) * 100) : 0;
+  const val = (id, d) => habitCheckValue(checks, id, d);
+  const avgPct = (list, dates) => {
+    if (!list.length || !dates.length) return 0;
+    const sum = list.reduce((s, h) => s + dates.reduce((a, d) => a + val(h.id, d), 0), 0);
+    return Math.round((sum / (list.length * dates.length)) * 100);
+  };
+  const todayPct = avgPct(habits, [today]);
+  const todayActive = habits.filter(h => val(h.id, today) > 0).length;
   const circ = 2 * Math.PI * 52;
   const dayNames = ['شنبه','یکشنبه','دوشنبه','سه‌شنبه','چهارشنبه','پنجشنبه','جمعه'];
   const wStart = weekStartIso(today);
   const weekDates = Array.from({ length: 7 }, (_, i) => addDaysIso(wStart, i));
+  const elapsedWeek = weekDates.filter(d => d <= today);
   const j = isoToJalali(today);
   const monthLen = jalaliMonthLen(j.jy, j.jm);
   const monthDates = Array.from({ length: monthLen }, (_, i) => jalaliToIso(j.jy, j.jm, i + 1));
+  const elapsedMonth = monthDates.filter(d => d <= today);
   const last30 = Array.from({ length: 30 }, (_, i) => addDaysIso(today, i - 29));
+  const last7 = Array.from({ length: 7 }, (_, i) => addDaysIso(today, i - 6));
 
   function streaks(h) {
-    let cur = 0;
-    let d = isDone(h.id, today) ? today : addDaysIso(today, -1);
-    while (isDone(h.id, d)) { cur++; d = addDaysIso(d, -1); }
-    let best = 0, run = 0;
-    const dates = checks.filter(c => c.habitId === h.id && c.done).map(c => c.date).sort();
-    let prev = null;
+    const runFrom = (test) => {
+      let cur = 0;
+      let d = test(today) ? today : addDaysIso(today, -1);
+      while (test(d)) { cur++; d = addDaysIso(d, -1); }
+      return cur;
+    };
+    const cur = runFrom(d => val(h.id, d) > 0);
+    const curFull = runFrom(d => val(h.id, d) >= 1);
+    let best = 0, run = 0, prev = null;
+    const dates = checks.filter(c => c.habitId === h.id && habitCheckValue([c], h.id, c.date) > 0).map(c => c.date).sort();
     for (const dt of dates) {
       run = (prev && daysBetween(prev, dt) === 1) ? run + 1 : 1;
       best = Math.max(best, run); prev = dt;
     }
-    return { cur, best };
+    return { cur, curFull, best };
   }
+
+  // ---- گزارش ----
+  const habitAvg30 = habits.map(h => ({ h, pct: avgPct([h], last30) })).sort((a, b) => b.pct - a.pct);
+  const bestHabit = habitAvg30[0];
+  const worstHabit = habitAvg30[habitAvg30.length - 1];
+  const activeDays = new Set(checks.filter(c => habits.some(h => h.id === c.habitId) && habitCheckValue([c], c.habitId, c.date) > 0).map(c => c.date)).size;
+  const reportCard = habits.length ? `
+    <div class="card stack-md">
+      <h3 class="card-title">📈 گزارش عادت‌های ${esc(userName(tab))}</h3>
+      <div class="row" style="flex-wrap:wrap;gap:8px">
+        <span class="badge badge-accent">این هفته: ${fa(avgPct(habits, elapsedWeek))}٪</span>
+        <span class="badge badge-accent">این ماه: ${fa(avgPct(habits, elapsedMonth))}٪</span>
+        <span class="badge badge-accent">۳۰ روز اخیر: ${fa(avgPct(habits, last30))}٪</span>
+        <span class="badge">روزهای فعال: ${fa(activeDays)} روز</span>
+      </div>
+      <div class="grid grid-2">
+        <div class="small">🏆 بهترین عادت: <strong>${esc(bestHabit.h.icon || '🌱')} ${esc(bestHabit.h.title)}</strong> (${fa(bestHabit.pct)}٪ در ۳۰ روز)</div>
+        <div class="small">🌱 نیازمند توجه: <strong>${esc(worstHabit.h.icon || '🌱')} ${esc(worstHabit.h.title)}</strong> (${fa(worstHabit.pct)}٪ در ۳۰ روز)</div>
+      </div>
+      <div class="stack-sm">
+        <div class="small muted">درصد هر عادت در ۳۰ روز اخیر</div>
+        ${habitAvg30.map(({ h, pct }) => `
+          <div class="habit-report-row">
+            <span class="habit-report-name">${esc(h.icon || '🌱')} ${esc(h.title)}</span>
+            <div class="progress-track" style="flex:1"><div class="progress-fill" style="width:${pct}%;background:${h.color || '#22c55e'}"></div></div>
+            <strong class="num">${fa(pct)}٪</strong>
+          </div>`).join('')}
+      </div>
+      <div class="stack-sm">
+        <div class="small muted">روند ۷ روز اخیر (میانگین روزانه)</div>
+        <div class="habit-week-bars">
+          ${last7.map(d => {
+            const pct = avgPct(habits, [d]);
+            const jd = isoToJalali(d);
+            return `<div class="habit-week-day ${d === today ? 'today' : ''}"><div class="habit-week-track"><div class="habit-week-fill" style="height:${pct}%"></div></div><small>${fa(jd.jd)} ${J_MONTHS[jd.jm - 1]}</small><small class="muted">${fa(pct)}٪</small></div>`;
+          }).join('')}
+        </div>
+      </div>
+    </div>` : '';
+
+  const fractions = [[0, '۰'], [1/3, '⅓'], [0.5, '½'], [2/3, '⅔'], [1, 'کامل ✓']];
 
   return `
     <div class="stack-lg">
+      <div class="habit-tabs">
+        ${['u_owner', 'u_partner'].map(oid => {
+          const count = allHabits.filter(h => (h.ownerId || h.userId) === oid).length;
+          return `<button class="habit-tab ${tab === oid ? 'active' : ''}" data-habit-tab="${oid}">${oid === 'u_partner' ? '🌸' : '🧔'} ${esc(userName(oid))} <span class="small muted">(${fa(count)} عادت)</span></button>`;
+        }).join('')}
+      </div>
+
       <div class="card habit-hero">
         <div class="habit-ring-wrap">
           <svg viewBox="0 0 120 120" class="habit-ring">
@@ -1271,19 +1354,11 @@ function renderHabits() {
           <div class="habit-ring-label"><strong>${fa(todayPct)}٪</strong><span>امروز</span></div>
         </div>
         <div>
-          <h2 style="margin:0">🌱 هبیت‌ترکر عادت‌ها</h2>
-          <div class="muted">امروز ${fa(todayDone)} از ${fa(habits.length)} عادت انجام شده${todayPct === 100 && habits.length ? ' — آفرین، همه رو زدی! 🎉' : ''}</div>
-          <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px">
-            ${['u_owner','u_partner'].map(oid => {
-              const mine = habits.filter(h => (h.ownerId || h.userId) === oid);
-              const done = mine.filter(h => isDone(h.id, today)).length;
-              const pct = mine.length ? Math.round((done / mine.length) * 100) : 0;
-              return `<span class="badge ${oid === 'u_partner' ? 'badge-gold' : 'badge-accent'}">${esc(userName(oid))}: ${fa(done)} از ${fa(mine.length)} = ${fa(pct)}٪</span>`;
-            }).join('')}
-          </div>
+          <h2 style="margin:0">🌱 عادت‌های ${esc(userName(tab))}</h2>
+          <div class="muted">امروز ${fa(todayActive)} از ${fa(habits.length)} عادت شروع شده و میانگین پیشرفتت ${fa(todayPct)}٪ه${todayPct === 100 && habits.length ? ' — آفرین، همه رو کامل زدی! 🎉' : ''}</div>
           <div class="habit-week-bars">
             ${weekDates.map((d, i) => {
-              const pct = habits.length && d <= today ? Math.round((habits.filter(h => isDone(h.id, d)).length / habits.length) * 100) : 0;
+              const pct = d <= today ? avgPct(habits, [d]) : 0;
               return `<div class="habit-week-day ${d === today ? 'today' : ''}"><div class="habit-week-track"><div class="habit-week-fill" style="height:${pct}%"></div></div><small>${dayNames[i]}</small><small class="muted">${d <= today ? fa(pct) + '٪' : '—'}</small></div>`;
             }).join('')}
           </div>
@@ -1291,11 +1366,12 @@ function renderHabits() {
       </div>
 
       <div class="card stack-sm">
-        <h3 class="card-title">+ عادت جدید</h3>
+        <h3 class="card-title">+ عادت جدید برای ${esc(userName(tab))}</h3>
         <form id="newHabitForm" class="row" style="flex-wrap:wrap">
           <input type="text" name="icon" placeholder="🌱" maxlength="4" style="width:64px;text-align:center" />
-          <input type="text" name="title" placeholder="مثلاً مطالعه، ورزش، نماز، آب کافی..." required style="flex:1;min-width:160px" />
-          ${ownerSelectHtml()}
+          <input type="text" name="title" placeholder="مثلاً مطالعه، ورزش، نماز، آب کافی..." required style="flex:1;min-width:150px" />
+          <input type="text" name="goalText" placeholder="هدف روزانه (مثلاً ۳ ساعت درس)" style="flex:1;min-width:150px" />
+          <input type="hidden" name="ownerId" value="${tab}" />
           <div class="row" style="gap:6px">
             ${HABIT_COLORS.map((c, i) => `<label class="habit-color-dot" style="background:${c}"><input type="radio" name="color" value="${c}" ${i === 0 ? 'checked' : ''} /></label>`).join('')}
           </div>
@@ -1307,48 +1383,57 @@ function renderHabits() {
         ${habits.map(h => {
           const color = h.color || '#22c55e';
           const st = streaks(h);
-          const done30 = last30.filter(d => isDone(h.id, d)).length;
-          const pct30 = Math.round((done30 / 30) * 100);
-          const doneToday = isDone(h.id, today);
+          const pct30 = avgPct([h], last30);
+          const vToday = val(h.id, today);
+          const pctToday = Math.round(vToday * 100);
           return `<div class="card stack-sm habit-card" style="border-top:4px solid ${color}">
             <div class="row-between">
-              <div class="strong" style="font-size:17px">${esc(h.icon || '🌱')} ${esc(h.title)} ${habitOwnerBadge(h)}</div>
+              <div class="strong" style="font-size:17px">${esc(h.icon || '🌱')} ${esc(h.title)}</div>
               <button class="icon-btn" data-del-habit="${esc(h.id)}" title="حذف عادت">✕</button>
             </div>
+            ${h.goalText ? `<div class="small muted">🎯 هدف روزانه: ${esc(h.goalText)}</div>` : ''}
             <div class="row" style="flex-wrap:wrap;gap:8px">
               <span class="badge">🔥 استریک: ${fa(st.cur)} روز</span>
+              <span class="badge">✓ استریک کامل: ${fa(st.curFull)} روز</span>
               <span class="badge">🏆 بهترین: ${fa(st.best)} روز</span>
               <span class="badge">۳۰ روز اخیر: ${fa(pct30)}٪</span>
             </div>
             <div class="habit-heatmap" title="۳۰ روز اخیر">
-              ${last30.map(d => `<span class="habit-heat ${isDone(h.id, d) ? 'done' : ''} ${d === today ? 'today' : ''}" ${isDone(h.id, d) ? `style="background:${color};border-color:${color}"` : ''}></span>`).join('')}
+              ${last30.map(d => `<span class="habit-heat ${d === today ? 'today' : ''}" style="${habitCellStyle(color, val(h.id, d))}" title="${fa(Math.round(val(h.id, d) * 100))}٪"></span>`).join('')}
             </div>
-            <button class="btn ${doneToday ? 'btn-ok' : 'btn-soft'} habit-today-btn" data-habit-check="${esc(h.id)}:${today}:${doneToday ? 0 : 1}" ${doneToday ? `style="background:${color};border-color:${color};color:#fff"` : ''}>
-              ${doneToday ? '✓ امروز انجام شد' : 'تیک امروز'}
-            </button>
+            <div class="stack-sm">
+              <div class="row-between"><strong>امروز: ${fa(pctToday)}٪</strong><span class="small muted">چقدر از هدفت رو انجام دادی؟</span></div>
+              <div class="progress-track"><div class="progress-fill" style="width:${pctToday}%;background:${color}"></div></div>
+              <div class="row" style="gap:6px;flex-wrap:wrap">
+                ${fractions.map(([v, label]) => `<button class="btn btn-sm ${Math.abs(vToday - v) < 0.02 ? 'btn-ok' : 'btn-soft'}" data-habit-value="${esc(h.id)}:${today}:${v}">${label}</button>`).join('')}
+              </div>
+              <input type="range" min="0" max="100" step="1" value="${pctToday}" data-habit-slider="${esc(h.id)}:${today}" style="width:100%" title="نمره امروز (درصد)" />
+            </div>
           </div>`;
         }).join('')}
       </div>
 
+      ${reportCard}
+
       <div class="card stack-sm">
-        <h3 class="card-title">📅 جدول ${J_MONTHS[j.jm - 1]} ${fa(j.jy)}</h3>
+        <h3 class="card-title">📅 جدول ${J_MONTHS[j.jm - 1]} ${fa(j.jy)} — ${esc(userName(tab))}</h3>
         <div style="overflow-x:auto">
           <table class="habit-table habit-month-table">
             <thead><tr><th>عادت</th>${monthDates.map((d, i) => `<th class="${d === today ? 'today-col' : ''}">${fa(i + 1)}</th>`).join('')}</tr></thead>
             <tbody>
             ${habits.map(h => `<tr>
-              <td class="strong" style="white-space:nowrap">${esc(h.icon || '🌱')} ${esc(h.title)} ${habitOwnerBadge(h)}</td>
+              <td class="strong" style="white-space:nowrap">${esc(h.icon || '🌱')} ${esc(h.title)}${h.goalText ? `<div class="small muted">🎯 ${esc(h.goalText)}</div>` : ''}</td>
               ${monthDates.map(d => {
-                const done = isDone(h.id, d);
+                const v = val(h.id, d);
                 const future = d > today;
-                return `<td><button class="habit-cell habit-cell-sm ${done ? 'done' : ''}" ${done ? `style="background:${h.color || '#22c55e'};border-color:${h.color || '#22c55e'}"` : ''} ${future ? 'disabled' : `data-habit-check="${esc(h.id)}:${d}:${done ? 0 : 1}"`}>${done ? '✓' : ''}</button></td>`;
+                return `<td><button class="habit-cell habit-cell-sm" style="${habitCellStyle(h.color || '#22c55e', v)}" title="کلیک: ۰ ← ⅓ ← ½ ← ⅔ ← کامل" ${future ? 'disabled' : `data-habit-cycle="${esc(h.id)}:${d}"`}>${habitFractionLabel(v)}</button></td>`;
               }).join('')}
             </tr>`).join('')}
             </tbody>
           </table>
         </div>
-        <div class="small muted">روی هر خانه بزن تا تیک اون روز ثبت یا برداشته بشه.</div>
-      </div>` : '<div class="card muted">هنوز عادتی نساختی؛ اولین عادتت رو بالا اضافه کن 🌱</div>'}
+        <div class="small muted">روی هر خانه بزن تا نمره اون روز چرخه‌ای عوض بشه: ۰ ← ⅓ ← ½ ← ⅔ ← کامل ✓</div>
+      </div>` : `<div class="card muted">${esc(userName(tab))} هنوز عادتی نداره؛ اولین عادت رو بالا اضافه کن 🌱</div>`}
     </div>
   `;
 }
@@ -1572,6 +1657,27 @@ document.addEventListener('click', async (e) => {
     return loadBootstrap();
   }
 
+  const habitTabBtn = e.target.closest('[data-habit-tab]');
+  if (habitTabBtn) {
+    state.habitTab = habitTabBtn.dataset.habitTab;
+    render();
+    return;
+  }
+  const habitValueBtn = e.target.closest('[data-habit-value]');
+  if (habitValueBtn) {
+    const [hid, date, v] = habitValueBtn.dataset.habitValue.split(':');
+    await api(`/api/fitness/habits/${hid}/check`, { method: 'POST', body: JSON.stringify({ date, value: Number(v) }) });
+    return loadBootstrap();
+  }
+  const habitCycle = e.target.closest('[data-habit-cycle]');
+  if (habitCycle) {
+    const [hid, date] = habitCycle.dataset.habitCycle.split(':');
+    const cur = habitCheckValue(state.data.fitness.habitChecks || [], hid, date);
+    const steps = [0, 1/3, 0.5, 2/3, 1];
+    const next = steps.find(v => v > cur + 0.02) ?? 0;
+    await api(`/api/fitness/habits/${hid}/check`, { method: 'POST', body: JSON.stringify({ date, value: next }) });
+    return loadBootstrap();
+  }
   const habitCheck = e.target.closest('[data-habit-check]');
   if (habitCheck) {
     const [hid, date, done] = habitCheck.dataset.habitCheck.split(':');
@@ -1925,6 +2031,17 @@ document.addEventListener('submit', async (e) => {
   } catch (err) {
     toast(err.message);
   }
+});
+
+document.addEventListener('change', async (e) => {
+  const slider = e.target.closest('[data-habit-slider]');
+  if (!slider) return;
+  const [hid, date] = slider.dataset.habitSlider.split(':');
+  try {
+    await api(`/api/fitness/habits/${hid}/check`, { method: 'POST', body: JSON.stringify({ date, value: Number(slider.value) / 100 }) });
+    toast('نمره امروز ثبت شد ✓');
+    loadBootstrap();
+  } catch (err) { toast(err.message); }
 });
 
 // Boot

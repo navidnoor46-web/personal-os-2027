@@ -810,7 +810,7 @@ function buildUserBootstrap(user) {
   const weights = store.fitness.weights.filter(w => w.userId === user.id).slice(-30);
   const habits = store.fitness.habits.filter(h => h.userId === user.id).slice(-35);
   const customHabits = (store.fitness.customHabits || []).map(h => ({ ...h, ownerId: h.ownerId || h.userId }));
-  const habitChecks = (store.fitness.habitChecks || []).slice(-400);
+  const habitChecks = (store.fitness.habitChecks || []).slice(-2000).map(c => { const value = c.value !== undefined && c.value !== null ? Math.max(0, Math.min(1, Number(c.value) || 0)) : (c.done ? 1 : 0); return { ...c, value, done: value > 0 }; });
   return {
     today,
     todayJalali: formatJalaliFull(today),
@@ -1521,6 +1521,7 @@ async function handleRequest(req, res) {
         title: String(b.title).trim(),
         icon: String(b.icon || '🌱').trim() || '🌱',
         color: ['#22c55e','#0ea5e9','#a855f7','#f59e0b','#ef4444','#ec4899','#14b8a6'].includes(b.color) ? b.color : '#22c55e',
+        goalText: String(b.goalText || '').trim().slice(0, 80),
         createdAt: new Date().toISOString()
       };
       store.fitness.customHabits.push(habit);
@@ -1534,13 +1535,17 @@ async function handleRequest(req, res) {
       if (!habit) return sendJson(res, 404, { error: 'عادت پیدا نشد.' });
       const b = await readBody(req);
       const date = b.date || formatIsoDateInTehran();
-      const done = b.done !== false;
+      const value = b.value !== undefined && b.value !== null
+        ? Math.max(0, Math.min(1, Number(b.value) || 0))
+        : (b.done === false ? 0 : 1);
+      const done = value > 0;
       let check = store.fitness.habitChecks.find(c => c.habitId === habit.id && c.date === date);
       if (!check) {
-        check = { id: uid('hc'), userId: habit.ownerId || habit.userId, habitId: habit.id, date, done };
+        check = { id: uid('hc'), userId: habit.ownerId || habit.userId, habitId: habit.id, date, done, value };
         store.fitness.habitChecks.push(check);
       } else {
         check.done = done;
+        check.value = value;
       }
       saveStore();
       return sendJson(res, 200, { ok: true, check });

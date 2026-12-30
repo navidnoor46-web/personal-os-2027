@@ -675,3 +675,11 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .analysis-trend-bars { display:flex; gap:4px; align-items:flex-end; height:130px; width:100%; justify-content:center; }
 .analysis-trend-col { width:26%; max-width:30px; border-radius:7px 7px 3px 3px; transition:height .6s ease; }
 @media (max-width:720px){ .analysis-trend-col{width:32%;} .analysis-donut{width:150px;height:150px;} }
+
+/* Habit tabs, partial score, report */
+.habit-tabs { display:flex; gap:10px; }
+.habit-tab { flex:1; padding:14px; border-radius:16px; border:2px solid var(--border); background:var(--surface); color:var(--text); font-size:18px; font-weight:800; cursor:pointer; transition:all .2s; }
+.habit-tab.active { border-color:var(--accent); background:var(--surface-soft); box-shadow:0 4px 18px rgba(0,0,0,.18); }
+.habit-report-row { display:flex; align-items:center; gap:10px; }
+.habit-report-name { min-width:130px; font-weight:700; }
+input[type="range"] { accent-color: var(--ok); }
