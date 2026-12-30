@@ -637,6 +637,16 @@ function processIncomingSms(text, sender, receivedAt, agentName = 'SMS-Bridge', 
   };
 
   let createdTx = null;
+  const dup = !balanceOnly && store.finance.smsLogs.some(e =>
+    e.sender === (sender || '') && e.text === (text || '') && e.status === 'PARSED' &&
+    Math.abs(new Date(e.receivedAt) - new Date(rawEntry.receivedAt)) < 24 * 3600 * 1000);
+  if (dup) {
+    rawEntry.status = 'DUPLICATE';
+    store.finance.smsLogs.unshift(rawEntry);
+    if (store.finance.smsLogs.length > 200) store.finance.smsLogs.length = 200;
+    saveStore();
+    return { rawEntry, createdTx };
+  }
   if (parsed.parsed || (balanceOnly && parsed.balance !== null && parsed.balance !== undefined)) {
     // Match account by last4 or sender or bank name
     let acc = null;
