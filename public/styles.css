@@ -631,6 +631,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 }
 .habit-cell.done { background: var(--ok); border-color: var(--ok); }
 .habit-cell:disabled { opacity: .35; cursor: default; }
+.habit-cell.locked { opacity: .55; cursor: not-allowed; filter: saturate(.55); }
+.habit-table th.yesterday-col { color: var(--muted); text-decoration: underline dotted; }
 
 /* Habit tracker page */
 .habit-hero { display:flex; gap:22px; align-items:center; flex-wrap:wrap; }
@@ -653,6 +655,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .habit-heatmap { display:grid; grid-template-columns:repeat(15,1fr); gap:4px; }
 .habit-heat { aspect-ratio:1; border-radius:4px; background:var(--surface-soft); border:1px solid var(--border); }
 .habit-heat.today { outline:2px solid var(--accent); outline-offset:1px; }
+.habit-heat.yesterday { outline:2px dashed var(--muted); outline-offset:1px; }
+.habit-heat.editable { cursor:pointer; padding:0; font-family:inherit; }
+.habit-heat.locked { opacity:.45; filter:saturate(.55); }
+.habit-yesterday-box { border:1.5px dashed var(--border); border-radius:14px; padding:12px; }
 .habit-today-btn { width:100%; font-size:16px; padding:12px; }
 .habit-month-table { min-width:900px; }
 .habit-cell-sm { width:28px; height:28px; border-radius:8px; font-size:13px; }

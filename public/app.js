@@ -191,6 +191,9 @@ function habitFractionLabel(v) {
   if (Math.abs(v - 2/3) < 0.04) return '⅔';
   return fa(Math.round(v * 100)) + '٪';
 }
+function habitScoreEditable(date, today) {
+  return date === today || date === addDaysIso(today, -1);
+}
 function habitCellStyle(color, v) {
   if (v <= 0) return '';
   const alpha = Math.round((0.25 + 0.75 * v) * 100);
@@ -1223,6 +1226,7 @@ function renderFitness() {
       </div>
       <div class="progress-track"><div class="progress-fill" style="width:${todayPct}%"></div></div>
       <div class="small muted">درصد انجام این هفته تا امروز: ${fa(weekPct)}٪</div>
+      <div class="small muted">🔓 ثبت نمره فقط برای امروز و دیروز ممکن است؛ روزهای قدیمی‌تر قفل‌اند.</div>
       <form id="newHabitForm" class="row">
         <input type="text" name="icon" placeholder="🌱" maxlength="4" style="width:64px;text-align:center" />
         <input type="text" name="title" placeholder="عادت جدید (مثلاً مطالعه، ورزش، نماز...)" required style="flex:1" />
@@ -1239,8 +1243,9 @@ function renderFitness() {
             <td class="strong">${esc(h.icon || '🌱')} ${esc(h.title)} ${h.goalText ? `<div class="small muted">🎯 ${esc(h.goalText)}</div>` : ''}</td>
             ${weekDates.map(d => {
               const v = hVal(h.id, d);
-              const future = d > today;
-              return `<td><button class="habit-cell" style="${habitCellStyle(h.color || '#22c55e', v)}" title="کلیک: چرخه ۰ ← ⅓ ← ½ ← ⅔ ← کامل" ${future ? 'disabled' : `data-habit-cycle="${esc(h.id)}:${d}"`}>${habitFractionLabel(v)}</button></td>`;
+              const editable = habitScoreEditable(d, today);
+              const title = editable ? 'کلیک: چرخه ۰ ← ⅓ ← ½ ← ⅔ ← کامل' : (d > today ? 'روز آینده هنوز نیامده' : 'قفل است؛ ثبت نمره فقط برای امروز و دیروز ممکن است');
+              return `<td><button class="habit-cell ${editable ? '' : 'locked'}" style="${habitCellStyle(h.color || '#22c55e', v)}" title="${title}" ${editable ? `data-habit-cycle="${esc(h.id)}:${d}"` : 'disabled'}>${habitFractionLabel(v)}</button></td>`;
             }).join('')}
             <td><button class="icon-btn" data-del-habit="${esc(h.id)}">✕</button></td>
           </tr>`).join('')}
@@ -1438,6 +1443,7 @@ function renderHabits() {
         <div>
           <h2 style="margin:0">🌱 عادت‌های ${esc(userName(tab))}</h2>
           <div class="muted">امروز ${fa(todayActive)} از ${fa(habits.length)} عادت شروع شده و میانگین پیشرفتت ${fa(todayPct)}٪ه${todayPct === 100 && habits.length ? ' — آفرین، همه رو کامل زدی! 🎉' : ''}</div>
+          <div class="small muted">🔓 ثبت نمره فقط برای امروز و دیروز ممکن است؛ اگه دیروز جا مونده، روی هر کارت بخش «ثبت دیروز» هست. روزهای قدیمی‌تر قفل‌اند.</div>
           <div class="habit-week-bars">
             ${weekDates.map((d, i) => {
               const pct = d <= today ? avgPct(habits, [d]) : 0;
@@ -1468,6 +1474,9 @@ function renderHabits() {
           const pct30 = avgPct([h], last30);
           const vToday = val(h.id, today);
           const pctToday = Math.round(vToday * 100);
+          const yesterday = addDaysIso(today, -1);
+          const vYesterday = val(h.id, yesterday);
+          const pctYesterday = Math.round(vYesterday * 100);
           return `<div class="card stack-sm habit-card" style="border-top:4px solid ${color}">
             <div class="row-between">
               <div class="strong" style="font-size:17px">${esc(h.icon || '🌱')} ${esc(h.title)}</div>
@@ -1481,7 +1490,14 @@ function renderHabits() {
               <span class="badge">۳۰ روز اخیر: ${fa(pct30)}٪</span>
             </div>
             <div class="habit-heatmap" title="۳۰ روز اخیر">
-              ${last30.map(d => `<span class="habit-heat ${d === today ? 'today' : ''}" style="${habitCellStyle(color, val(h.id, d))}" title="${fa(Math.round(val(h.id, d) * 100))}٪"></span>`).join('')}
+              ${last30.map(d => {
+                const editable = habitScoreEditable(d, today);
+                const cls = `habit-heat ${d === today ? 'today' : ''} ${d === yesterday ? 'yesterday' : ''} ${editable ? 'editable' : 'locked'}`;
+                const title = `${d === today ? 'امروز' : d === yesterday ? 'دیروز' : ''} ${fa(Math.round(val(h.id, d) * 100))}٪${editable ? ' — کلیک: چرخه نمره' : ' — قفل'}`.trim();
+                return editable
+                  ? `<button type="button" class="${cls}" style="${habitCellStyle(color, val(h.id, d))}" title="${title}" data-habit-cycle="${esc(h.id)}:${d}"></button>`
+                  : `<span class="${cls}" style="${habitCellStyle(color, val(h.id, d))}" title="${title}"></span>`;
+              }).join('')}
             </div>
             <div class="stack-sm">
               <div class="row-between"><strong>امروز: ${fa(pctToday)}٪</strong><span class="small muted">چقدر از هدفت رو انجام دادی؟</span></div>
@@ -1490,6 +1506,14 @@ function renderHabits() {
                 ${fractions.map(([v, label]) => `<button class="btn btn-sm ${Math.abs(vToday - v) < 0.02 ? 'btn-ok' : 'btn-soft'}" data-habit-value="${esc(h.id)}:${today}:${v}">${label}</button>`).join('')}
               </div>
               <input type="range" min="0" max="100" step="1" value="${pctToday}" data-habit-slider="${esc(h.id)}:${today}" style="width:100%" title="نمره امروز (درصد)" />
+            </div>
+            <div class="stack-sm habit-yesterday-box">
+              <div class="row-between"><strong>ثبت دیروز: ${fa(pctYesterday)}٪</strong><span class="small muted">اگه دیروز جا مونده، تا امروز فرصت داری</span></div>
+              <div class="progress-track"><div class="progress-fill" style="width:${pctYesterday}%;background:${color};opacity:.65"></div></div>
+              <div class="row" style="gap:6px;flex-wrap:wrap">
+                ${fractions.map(([v, label]) => `<button class="btn btn-sm ${Math.abs(vYesterday - v) < 0.02 ? 'btn-ok' : 'btn-soft'}" data-habit-value="${esc(h.id)}:${yesterday}:${v}">${label}</button>`).join('')}
+              </div>
+              <input type="range" min="0" max="100" step="1" value="${pctYesterday}" data-habit-slider="${esc(h.id)}:${yesterday}" style="width:100%" title="نمره دیروز (درصد)" />
             </div>
           </div>`;
         }).join('')}
@@ -1501,20 +1525,21 @@ function renderHabits() {
         <h3 class="card-title">📅 جدول ${J_MONTHS[j.jm - 1]} ${fa(j.jy)} — ${esc(userName(tab))}</h3>
         <div style="overflow-x:auto">
           <table class="habit-table habit-month-table">
-            <thead><tr><th>عادت</th>${monthDates.map((d, i) => `<th class="${d === today ? 'today-col' : ''}">${fa(i + 1)}</th>`).join('')}</tr></thead>
+            <thead><tr><th>عادت</th>${monthDates.map((d, i) => `<th class="${d === today ? 'today-col' : d === addDaysIso(today, -1) ? 'yesterday-col' : ''}" title="${d === today ? 'امروز' : d === addDaysIso(today, -1) ? 'دیروز' : ''}">${fa(i + 1)}</th>`).join('')}</tr></thead>
             <tbody>
             ${habits.map(h => `<tr>
               <td class="strong" style="white-space:nowrap">${esc(h.icon || '🌱')} ${esc(h.title)}${h.goalText ? `<div class="small muted">🎯 ${esc(h.goalText)}</div>` : ''}</td>
               ${monthDates.map(d => {
                 const v = val(h.id, d);
-                const future = d > today;
-                return `<td><button class="habit-cell habit-cell-sm" style="${habitCellStyle(h.color || '#22c55e', v)}" title="کلیک: ۰ ← ⅓ ← ½ ← ⅔ ← کامل" ${future ? 'disabled' : `data-habit-cycle="${esc(h.id)}:${d}"`}>${habitFractionLabel(v)}</button></td>`;
+                const editable = habitScoreEditable(d, today);
+                const title = editable ? 'کلیک: ۰ ← ⅓ ← ½ ← ⅔ ← کامل' : (d > today ? 'روز آینده هنوز نیامده' : 'قفل است؛ ثبت نمره فقط برای امروز و دیروز ممکن است');
+                return `<td><button class="habit-cell habit-cell-sm ${editable ? '' : 'locked'}" style="${habitCellStyle(h.color || '#22c55e', v)}" title="${title}" ${editable ? `data-habit-cycle="${esc(h.id)}:${d}"` : 'disabled'}>${habitFractionLabel(v)}</button></td>`;
               }).join('')}
             </tr>`).join('')}
             </tbody>
           </table>
         </div>
-        <div class="small muted">روی هر خانه بزن تا نمره اون روز چرخه‌ای عوض بشه: ۰ ← ⅓ ← ½ ← ⅔ ← کامل ✓</div>
+        <div class="small muted">ثبت نمره فقط برای امروز و دیروز ممکن است؛ روی خانه امروز یا دیروز بزن تا نمره چرخه‌ای عوض بشه: ۰ ← ⅓ ← ½ ← ⅔ ← کامل ✓ — خانه‌های قدیمی‌تر قفل‌اند و فقط نمره ثبت‌شده‌شان دیده می‌شود.</div>
       </div>` : `<div class="card muted">${esc(userName(tab))} هنوز عادتی نداره؛ اولین عادت رو بالا اضافه کن 🌱</div>`}
     </div>
   `;

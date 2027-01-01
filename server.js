@@ -1672,7 +1672,14 @@ async function handleRequest(req, res) {
       const habit = store.fitness.customHabits.find(h => h.id === habitCheckMatch[1]);
       if (!habit) return sendJson(res, 404, { error: 'عادت پیدا نشد.' });
       const b = await readBody(req);
-      const date = b.date || formatIsoDateInTehran();
+      const today = formatIsoDateInTehran();
+      const date = b.date || today;
+      const yesterdayDate = new Date(today + 'T00:00:00Z');
+      yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
+      const yesterday = yesterdayDate.toISOString().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (date !== today && date !== yesterday)) {
+        return sendJson(res, 400, { error: 'ثبت نمره عادت فقط برای امروز و دیروز ممکن است.' });
+      }
       const value = b.value !== undefined && b.value !== null
         ? Math.max(0, Math.min(1, Number(b.value) || 0))
         : (b.done === false ? 0 : 1);
